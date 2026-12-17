@@ -1,40 +1,66 @@
 # MagicMerch
 
-E-commerce acadêmico de produtos ligados a artistas e à cultura pop. A aplicação principal usa PHP, MySQL e PDO; a vitrine em `docs/` é uma demonstração estática com dados fictícios.
+Loja virtual de produtos de artistas e cultura pop, desenvolvida em equipe como projeto acadêmico. O cliente pode escolher uma camiseta, combinar tamanhos no carrinho e acompanhar o pedido. A equipe da loja gerencia produtos, estoque, pedidos e chamados em um painel administrativo.
 
-## Requisitos
+**PHP · MySQL · PDO · HTML · CSS**  
+**Demonstração interativa em JavaScript**
 
-- XAMPP com Apache, MySQL/MariaDB e PHP com PDO MySQL.
-- Navegador moderno.
+<!-- Após o deploy, substitua este comentário por [Explorar a loja](URL_DA_VERCEL) -->
 
-## Instalação nova no XAMPP
+## Experimente a loja
 
-1. Copie a pasta para `C:\xampp\htdocs\MagicMerch`.
+Escolha a mesma camiseta nos tamanhos P e G. Confira se aparecem em linhas separadas no carrinho e altere a quantidade de apenas um deles. Na finalização, compare entrega e retirada na loja. O Pix aplica 5% de desconto sobre os produtos e a retirada zera o frete.
+
+A [demonstração](docs/) usa dados fictícios e guarda o carrinho e os favoritos no navegador. O pagamento é simulado. A autenticação, o histórico persistente e o painel administrativo fazem parte da aplicação PHP local.
+
+<!-- Foto opcional: página inicial com o menu, o destaque principal e os primeiros produtos. -->
+
+## Funcionalidades
+
+| Área | O que permite fazer |
+| --- | --- |
+| Catálogo | Explorar artistas, pesquisar produtos, filtrar resultados e consultar avaliações |
+| Conta | Gerenciar endereços, favoritos e senha, consultar pedidos e acompanhar a fidelidade |
+| Compra | Selecionar tamanhos, revisar quantidades, calcular frete e simular pagamento |
+| Administração | Gerenciar produtos e estoque, consultar pedidos e atualizar o andamento da entrega ou retirada |
+| Atendimento | Enviar chamados, responder pelo painel e acompanhar o atendimento |
+
+<!-- Foto opcional: carrinho com a mesma camiseta em dois tamanhos e o resumo do pedido. -->
+<!-- Foto opcional: painel administrativo com indicadores e pedidos fictícios. -->
+
+## Como a compra funciona
+
+O carrinho identifica cada item pela combinação de cliente, produto e tamanho. A loja controla o estoque por produto, então soma as quantidades de todos os tamanhos antes de confirmar a compra.
+
+No checkout, o servidor recalcula os valores e bloqueia os registros de estoque durante a transação. A criação do pedido, o registro dos itens, a baixa no estoque e a limpeza do carrinho são confirmados em conjunto. Se uma operação falhar, a transação pode ser revertida.
+
+O pedido registra nome, tamanho e preço unitário no momento da compra. Isso preserva o histórico quando o catálogo muda. O cancelamento repõe o estoque e retira a compra dos indicadores de fidelidade.
+
+## Executar localmente
+
+Use o XAMPP com Apache, MySQL ou MariaDB e PHP com a extensão PDO MySQL habilitada.
+
+1. Baixe o repositório e coloque a pasta em `C:\\xampp\\htdocs\\MagicMerch`.
 2. Inicie Apache e MySQL no painel do XAMPP.
-3. Em `http://localhost/phpmyadmin`, importe uma única vez o arquivo `MM.sql`. Ele cria o banco `magicmerch_db`, as tabelas e registros fictícios.
-4. A configuração padrão usa `localhost`, `magicmerch_db`, usuário `root` e senha vazia, comum no XAMPP local.
-5. Opcionalmente, copie `.env.example` para `.env` e ajuste `MAGICMERCH_DB_HOST`, `MAGICMERCH_DB_NAME`, `MAGICMERCH_DB_USER` e `MAGICMERCH_DB_PASSWORD`. O arquivo `.env` é carregado pela aplicação e não deve ser versionado.
-6. Abra `http://localhost/MagicMerch/`.
+3. Para uma instalação nova, abra o [phpMyAdmin](http://localhost/phpmyadmin/) e importe [MM.sql](MM.sql) uma única vez. O script cria o banco `magicmerch_db`, as tabelas e os dados fictícios.
+4. Se a configuração local for diferente da padrão, copie [.env.example](.env.example) para `.env` e ajuste os dados de conexão. Mantenha o arquivo local fora do Git.
+5. Acesse [MagicMerch](http://localhost/MagicMerch/) e crie uma conta de cliente.
 
-## Atualização de uma instalação existente
+**Banco existente** — Faça uma cópia de segurança e consulte as [migrações](database/migrations/). Aplique apenas as versões pendentes, em ordem. A instalação nova com o SQL consolidado dispensa essas migrações.
 
-Faça backup do banco antes da atualização. Importe `database/migrations/v2.sql` e depois `database/migrations/v3.sql`, nesta ordem, pelo phpMyAdmin. Se o banco já recebeu v2, importe somente v3. Cada migração deve ser executada uma única vez. Elas acrescentam campos e relacionamentos sem recriar o banco. Em seguida, atualize os arquivos do projeto. Não importe `MM.sql` sobre uma instalação existente: esse arquivo é destinado a uma instalação nova.
+## Estrutura do projeto
 
-## Contas fictícias
+| Diretório | Responsabilidade |
+| --- | --- |
+| [admin](admin/) | Painel de gestão da loja |
+| [config](config/) | Conexão PDO, persistência e regras compartilhadas |
+| [includes](includes/) | Componentes de página reutilizáveis |
+| [assets](assets/) | Imagens e estilos |
+| [docs](docs/) | Páginas e interações da demonstração |
+| [scripts](scripts/) | Verificações do esquema, dos formulários e da demonstração |
 
-- Administrador: `admin@magicmerch.local` / `MagicMerch123!`
-- Cliente: `joao@email.com` / `password`
+## Créditos
 
-As senhas do banco são hashes e as contas existem somente para demonstração local. Altere-as em qualquer ambiente compartilhado.
+Projeto acadêmico desenvolvido em equipe. Conheça os [colaboradores](https://github.com/Stevcomp/MagicMerch/graphs/contributors) e consulte o [histórico de desenvolvimento](https://github.com/Stevcomp/MagicMerch/commits/main/).
 
-## Fluxos simulados
-
-Checkout e pagamentos são simulados; não são solicitados dados bancários. O frete e o desconto Pix são recalculados no servidor. A alteração de senha exige sessão autenticada e senha atual. Não há recuperação pública por e-mail porque o projeto não envia mensagens.
-
-## Demonstração estática
-
-Abra `docs/index.html` localmente ou publique pelo workflow `.github/workflows/pages.yml`. A demonstração usa produtos fictícios e `localStorage` no navegador para favoritos, carrinho e pedidos simulados. Nenhuma informação é enviada ao servidor. Use “Reiniciar demonstração” para limpar os dados locais.
-
-## Verificações
-
-As verificações estáticas disponíveis são `node --check docs/demo.js`, `node scripts/check-static-demo.js`, `node scripts/check-post-csrf.js` e `node scripts/check-schema.js`. Com PHP disponível, valide os arquivos com `php -l arquivo.php`, importe `MM.sql` em um banco vazio e siga o roteiro de teste manual de cadastro, carrinho, tamanhos, checkout, cancelamento, avaliações, endereços, suporte e painel administrativo. O ambiente local do XAMPP é necessário para validar o comportamento integrado com MySQL.
+**Contato** · [Felipe Stevanato Ribeiro no LinkedIn](https://www.linkedin.com/in/felipe-stevanato/)
