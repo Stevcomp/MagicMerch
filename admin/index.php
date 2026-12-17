@@ -16,7 +16,7 @@ $totalVendas = $totalPedidos = $totalProdutosVendidos = $totalProdutosEstoque = 
 if (!empty($pedidos)) {
     $totalVendas = 0;
     foreach ($pedidos as $ped) {
-        if ((int) ($ped['pagamento_confirmado'] ?? 0) === 1) {
+        if ((int) ($ped['pagamento_confirmado'] ?? 0) === 1 && $ped['status'] !== 'cancelado') {
             $totalVendas += (float) $ped['valor_total'];
         }
     }

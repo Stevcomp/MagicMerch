@@ -3,8 +3,9 @@ require_once __DIR__ . '/../config/app.php';
 exigirAdministrador();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrf();
     if (isset($_POST['excluir'])) {
-        delete($pdo, 'produtos', 'id = ?', [(int) $_POST['id']]);
+        update($pdo, 'produtos', ['ativo' => 0], 'id = ?', [(int) $_POST['id']]);
     } else {
         $imagemCaminho = trim($_POST['imagem'] ?? '');
 
@@ -12,8 +13,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             $tmpName = $_FILES['arquivo_imagem']['tmp_name'];
             $name = basename($_FILES['arquivo_imagem']['name']);
             $ext = strtolower(pathinfo($name, PATHINFO_EXTENSION));
-            $extensoesPermitidas = ['jpg', 'jpeg', 'png', 'webp', 'svg', 'gif'];
-            if (in_array($ext, $extensoesPermitidas, true)) {
+            $extensoesPermitidas = ['jpg', 'jpeg', 'png', 'webp', 'gif'];
+            $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmpName);
+            $mimesPermitidos = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+            if (in_array($ext, $extensoesPermitidas, true) && in_array($mime, $mimesPermitidos, true) && $_FILES['arquivo_imagem']['size'] <= 5 * 1024 * 1024) {
                 $nomeFormatado = 'prod_' . time() . '_' . preg_replace('/[^a-z0-9]/i', '_', pathinfo($name, PATHINFO_FILENAME)) . '.' . $ext;
                 $destino = __DIR__ . '/../assets/img/produtos/' . $nomeFormatado;
                 if (move_uploaded_file($tmpName, $destino)) {
@@ -33,6 +36,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
             'cor' => trim($_POST['cor']),
             'tamanho' => trim($_POST['tamanho']),
             'destaque' => (int) isset($_POST['destaque']),
+            'ativo' => (int) isset($_POST['ativo']),
         ];
         if ((int) $_POST['id']) {
             update($pdo, 'produtos', $dados, 'id = ?', [(int) $_POST['id']]);
@@ -53,6 +57,7 @@ $artistasPorId = indexarPorId($arts);
 ?>
 <h1>Produtos</h1>
 <form method="post" enctype="multipart/form-data" class="form-admin">
+    <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
     <input type="hidden" name="id" value="<?= $ed['id'] ?? 0 ?>">
     <input required name="nome" placeholder="Nome" value="<?= escapar($ed['nome'] ?? '') ?>">
     <textarea required name="descricao" placeholder="Descrição"><?= escapar($ed['descricao'] ?? '') ?></textarea>
@@ -72,21 +77,23 @@ $artistasPorId = indexarPorId($arts);
     <input name="cor" placeholder="Cor" value="<?= escapar($ed['cor'] ?? '') ?>">
     <input name="tamanho" placeholder="Tamanho" value="<?= escapar($ed['tamanho'] ?? '') ?>">
     <label><input type="checkbox" name="destaque" <?= !empty($ed['destaque']) ? 'checked' : '' ?>> Destaque</label>
+    <label><input type="checkbox" name="ativo" value="1" <?= !isset($ed['ativo']) || $ed['ativo'] ? 'checked' : '' ?>> Produto ativo</label>
     <button>Salvar produto</button>
 </form>
 <table>
-    <tr><th>Produto</th><th>Artista</th><th>Preço</th><th>Imagem</th><th></th></tr>
+    <tr><th>Produto</th><th>Artista</th><th>Preço</th><th>Imagem</th><th>Estado</th><th></th></tr>
     <?php foreach ($prods as $p): ?>
         <tr>
             <td><?= escapar($p['nome']) ?></td>
             <td><?= escapar($artistasPorId[$p['artista_id']]['nome'] ?? '') ?></td>
             <td><?= valorMoeda((float) $p['preco']) ?></td>
-            <td><?= !empty($p['imagem']) ? '✓ Imagem' : 'Sem foto' ?></td>
+            <td><?= !empty($p['imagem']) ? '✓ Imagem' : 'Sem foto' ?></td><td><?= $p['ativo'] ? 'Ativo' : 'Desativado' ?></td>
             <td>
                 <a href="?editar=<?= $p['id'] ?>">Editar</a>
                 <form method="post" style="display:inline;">
+                    <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                     <input type="hidden" name="id" value="<?= $p['id'] ?>">
-                    <button name="excluir" onclick="return confirm('Deseja excluir?')">Excluir</button>
+                    <button name="excluir" onclick="return confirm('Deseja desativar este produto?')">Desativar</button>
                 </form>
             </td>
         </tr>

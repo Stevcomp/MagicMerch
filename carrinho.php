@@ -2,12 +2,23 @@
 exigirLogin();
 $uid = (int) usuarioAtual()['id'];
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    $pid = (int) $_POST['produto_id'];
+    exigirCsrf();
+    $pid = (int) ($_POST['produto_id'] ?? 0);
+    $tamanho = trim((string) ($_POST['tamanho'] ?? ''));
+    $produto = $pdo ? buscarProdutoPorId($pdo, $pid) : null;
+    if (!$produto || ($tamanho !== '' && !in_array($tamanho, produtosComTamanho($produto), true))) {
+        mensagemFlash('erro', 'Item inválido.');
+        redirecionar('carrinho.php');
+    }
     if (isset($_POST['remover'])) {
-        delete($pdo, 'carrinho', 'usuario_id = ? AND produto_id = ?', [$uid, $pid]);
+        delete($pdo, 'carrinho', 'usuario_id = ? AND produto_id = ? AND tamanho_selecionado = ?', [$uid, $pid, $tamanho]);
     } else {
-        $q = max(1, (int) $_POST['quantidade']);
-        update($pdo, 'carrinho', ['quantidade' => $q], 'usuario_id = ? AND produto_id = ?', [$uid, $pid]);
+        $q = filter_var($_POST['quantidade'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+        if ($q === false || $q > (int) $produto['estoque']) {
+            mensagemFlash('erro', 'Quantidade inválida ou maior que o estoque.');
+        } else {
+            update($pdo, 'carrinho', ['quantidade' => $q], 'usuario_id = ? AND produto_id = ? AND tamanho_selecionado = ?', [$uid, $pid, $tamanho]);
+        }
     }
     redirecionar('carrinho.php');
 }
@@ -39,8 +50,11 @@ require 'includes/header.php'; ?>
                             <span class="mini-poster poster--c<?= acentoPoster($i['nome']) ?>" aria-hidden="true"><?= escapar(inicial($i['nome'])) ?></span>
                         <?php endif; ?>
                         <input type="hidden" name="produto_id" value="<?= $i['produto_id'] ?>">
+                        <input type="hidden" name="tamanho" value="<?= escapar($i['tamanho']) ?>">
+                        <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                         <div class="item__info">
                             <p class="item__nome"><?= escapar($i['nome']) ?></p>
+                            <?php if ($i['tamanho'] !== ''): ?><p class="item__artista">Tamanho: <?= escapar($i['tamanho']) ?></p><?php endif; ?>
                             <p class="item__artista"><?= valorMoeda((float) $i['preco']) ?> a unidade</p>
                             <div class="item__qtd">
                                 <input name="quantidade" type="number" min="1" max="<?= (int) $i['estoque'] ?>" value="<?= (int) $i['quantidade'] ?>">

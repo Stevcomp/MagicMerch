@@ -56,4 +56,26 @@ function delete($pdo, $table, $where, array $params = []) {
     $stmt = $pdo->prepare("DELETE FROM $table WHERE $where");
     return $stmt->execute($params);
 }
+
+// Executes a parameterized query using the request's PDO connection. Use for
+// joins, aggregates, and conditional updates that do not fit the CRUD helpers.
+function query(PDO $pdo, string $sql, array $params = []): PDOStatement {
+    $stmt = $pdo->prepare($sql);
+    $stmt->execute($params);
+    return $stmt;
+}
+
+function withTransaction(PDO $pdo, callable $operation) {
+    $pdo->beginTransaction();
+    try {
+        $result = $operation($pdo);
+        $pdo->commit();
+        return $result;
+    } catch (Throwable $e) {
+        if ($pdo->inTransaction()) {
+            $pdo->rollBack();
+        }
+        throw $e;
+    }
+}
 ?>

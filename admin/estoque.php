@@ -3,7 +3,13 @@ require_once __DIR__ . '/../config/app.php';
 exigirAdministrador();
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
-    update($pdo, 'produtos', ['estoque' => max(0, (int) $_POST['estoque'])], 'id = ?', [(int) $_POST['id']]);
+    exigirCsrf();
+    $estoque = filter_var($_POST['estoque'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+    if ($estoque === false) {
+        mensagemFlash('erro', 'Informe um estoque inteiro igual ou maior que zero.');
+    } else {
+        update($pdo, 'produtos', ['estoque' => $estoque], 'id = ?', [(int) ($_POST['id'] ?? 0)]);
+    }
     redirecionar('estoque.php');
 }
 
@@ -22,6 +28,7 @@ $ps = readAll($pdo, 'produtos', '1 ORDER BY estoque, nome');
             <td><?= $p['estoque'] ?></td>
             <td>
                 <form method="post">
+                    <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                     <input type="hidden" name="id" value="<?= $p['id'] ?>">
                     <input type="number" min="0" name="estoque" value="<?= $p['estoque'] ?>">
                     <button>Salvar</button>

@@ -10,6 +10,16 @@ if (isset($_GET['pedido'])) {
     }
 }
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrf();
+    if (($_POST['acao'] ?? '') === 'cancelar_pedido') {
+        try {
+            cancelarPedido($pdo, (int) ($_POST['pedido_id'] ?? 0), $uid);
+            mensagemFlash('sucesso', 'Pedido cancelado. O estoque foi atualizado.');
+        } catch (RuntimeException $e) {
+            mensagemFlash('erro', $e->getMessage());
+        }
+        redirecionar('perfil.php?pedido=' . (int) ($_POST['pedido_id'] ?? 0));
+    }
     if ($_POST['acao'] === 'dados') {
         update($pdo, 'usuarios', ['nome' => trim($_POST['nome']), 'telefone' => trim($_POST['telefone'])], 'id = ?', [$uid]);
         $_SESSION['usuario']['nome'] = trim($_POST['nome']);
@@ -35,15 +45,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 $u = read($pdo, 'usuarios', 'id = ?', [$uid]);
 $ends = readAll($pdo, 'enderecos', 'usuario_id = ?', [$uid]);
 $pedidos = readAll($pdo, 'pedidos', 'usuario_id = ? ORDER BY data_pedido DESC', [$uid]);
+$pedidoDetalhado = isset($_GET['pedido']) ? read($pdo, 'pedidos', 'id = ? AND usuario_id = ?', [(int) $_GET['pedido'], $uid]) : null;
+$itensPedidoDetalhado = $pedidoDetalhado ? readAll($pdo, 'itens_pedido', 'pedido_id = ?', [(int) $pedidoDetalhado['id']]) : [];
 
-// Itens comprados = soma das quantidades dos pedidos já pagos (join resolvido em PHP).
-$pedidosPagos = array_column(array_filter($pedidos, fn($p) => $p['status'] !== 'aguardando_pagamento'), null, 'id');
-$comprados = 0;
-foreach (readAll($pdo, 'itens_pedido') as $item) {
-    if (isset($pedidosPagos[$item['pedido_id']])) {
-        $comprados += (int) $item['quantidade'];
-    }
-}
+$comprados = (int) query($pdo, "SELECT COALESCE(SUM(i.quantidade), 0) FROM itens_pedido i JOIN pedidos p ON p.id = i.pedido_id WHERE p.usuario_id = ? AND p.pagamento_confirmado = 1 AND p.status IN ('pagamento_confirmado','em_producao_separacao','enviado','disponivel_retirada','concluido')", [$uid])->fetchColumn();
 $tituloPagina = 'Minha conta';
 $faltam = $comprados === 0 ? 10 : (10 - $comprados % 10) % 10;
 $progresso = $comprados === 0 ? 0 : ($comprados % 10 ?: 10) * 10;
@@ -88,10 +93,27 @@ require 'includes/header.php'; ?>
                     <span class="tag <?= $classeStatus($p['status']) ?>"><?= escapar(statusPedido()[$p['status']]) ?></span>
                     <span class="txt-sec"><?= date('d/m/Y', strtotime($p['data_pedido'])) ?></span>
                     <span class="pedido__total"><?= valorMoeda((float) $p['valor_total']) ?></span>
+                    <a class="btn--texto" href="perfil.php?pedido=<?= (int) $p['id'] ?>">Detalhes</a>
                 </div>
             <?php endforeach; ?>
         <?php endif; ?>
     </section>
+
+    <?php if ($pedidoDetalhado): ?>
+        <section class="conta__secao" aria-labelledby="pedido-detalhes">
+            <h2 id="pedido-detalhes">Detalhes do pedido #<?= (int) $pedidoDetalhado['id'] ?></h2>
+            <p><?= escapar(date('d/m/Y H:i', strtotime($pedidoDetalhado['data_pedido']))) ?> · <?= escapar($pedidoDetalhado['modalidade_entrega']) ?> · <?= escapar($pedidoDetalhado['forma_pagamento']) ?> (simulado)</p>
+            <ol class="pedido-etapas"><?php foreach (statusPedido() as $chave => $rotulo): ?><li class="<?= $chave === $pedidoDetalhado['status'] ? 'is-ativo' : '' ?>"><?= escapar($rotulo) ?></li><?php endforeach; ?></ol>
+            <?php foreach ($itensPedidoDetalhado as $item): ?>
+                <div class="pedido"><span><?= escapar($item['nome_produto'] ?: ('Produto #' . $item['produto_id'])) ?><?= $item['tamanho'] !== '' ? ' · ' . escapar($item['tamanho']) : '' ?> × <?= (int) $item['quantidade'] ?></span><span><?= valorMoeda((float) $item['preco_unitario'] * (int) $item['quantidade']) ?></span></div>
+            <?php endforeach; ?>
+            <p>Frete: <?= valorMoeda((float) $pedidoDetalhado['frete']) ?> · Desconto: <?= valorMoeda((float) ($pedidoDetalhado['desconto'] ?? 0)) ?> · Total: <strong><?= valorMoeda((float) $pedidoDetalhado['valor_total']) ?></strong></p>
+            <p><?= escapar($pedidoDetalhado['endereco'] ?? 'Retirada na loja') ?></p>
+            <?php if (in_array($pedidoDetalhado['status'], ['aguardando_pagamento', 'pagamento_confirmado', 'em_producao_separacao'], true)): ?>
+                <form method="post"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><input type="hidden" name="acao" value="cancelar_pedido"><input type="hidden" name="pedido_id" value="<?= (int) $pedidoDetalhado['id'] ?>"><button class="btn--texto btn--texto--perigo">Cancelar pedido</button></form>
+            <?php endif; ?>
+        </section>
+    <?php endif; ?>
 
     <section class="conta__secao">
         <h2>Endereços</h2>
@@ -103,7 +125,7 @@ require 'includes/header.php'; ?>
                         <?= escapar($e['logradouro'] . ', ' . $e['numero']) ?><br>
                         <?= escapar($e['bairro'] . ' · ' . $e['cidade'] . '/' . $e['estado']) ?>
                         <form method="post">
-                            <input type="hidden" name="acao" value="excluir">
+                            <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><input type="hidden" name="acao" value="excluir">
                             <input type="hidden" name="id" value="<?= $e['id'] ?>">
                             <button class="btn--texto btn--texto--perigo">Excluir</button>
                         </form>
@@ -118,6 +140,7 @@ require 'includes/header.php'; ?>
             <summary>Adicionar endereço</summary>
             <form method="post" class="acordeao__corpo grid-form">
                 <input type="hidden" name="acao" value="endereco">
+                <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                 <input required name="apelido" placeholder="Apelido (casa, trabalho…)">
                 <input required name="cep" placeholder="CEP">
                 <input required name="logradouro" placeholder="Logradouro">
@@ -137,6 +160,7 @@ require 'includes/header.php'; ?>
             <summary>Editar nome e telefone</summary>
             <form method="post" class="acordeao__corpo stack">
                 <input type="hidden" name="acao" value="dados">
+                <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                 <label class="campo"><span>Nome</span><input name="nome" value="<?= escapar($u['nome']) ?>"></label>
                 <label class="campo"><span>Telefone</span><input name="telefone" value="<?= escapar($u['telefone'] ?? '') ?>"></label>
                 <button class="btn btn--primario">Salvar</button>

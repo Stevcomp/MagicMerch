@@ -9,6 +9,12 @@ if (ob_get_level() === 0) {
 }
 
 if (session_status() !== PHP_SESSION_ACTIVE) {
+    ini_set('session.use_strict_mode', '1');
+    session_set_cookie_params([
+        'httponly' => true,
+        'secure' => !empty($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== 'off',
+        'samesite' => 'Lax',
+    ]);
     session_start();
 }
 
@@ -77,6 +83,29 @@ function mensagemFlash(?string $tipo = null, ?string $texto = null): ?array
     $mensagem = $_SESSION['flash'] ?? null;
     unset($_SESSION['flash']);
     return $mensagem;
+}
+
+function tokenCsrf(): string
+{
+    if (empty($_SESSION['csrf_token'])) {
+        $_SESSION['csrf_token'] = bin2hex(random_bytes(32));
+    }
+    return $_SESSION['csrf_token'];
+}
+
+function validarCsrf(): bool
+{
+    $enviado = (string) ($_POST['csrf_token'] ?? '');
+    return $enviado !== '' && isset($_SESSION['csrf_token'])
+        && hash_equals($_SESSION['csrf_token'], $enviado);
+}
+
+function exigirCsrf(): void
+{
+    if (!validarCsrf()) {
+        http_response_code(403);
+        exit('A sessão expirou. Atualize a página e tente novamente.');
+    }
 }
 
 function valorMoeda(float $valor): string
@@ -198,6 +227,7 @@ function itensCarrinho(PDO $pdo, int $usuarioId): array
         }
         $itens[] = [
             'produto_id' => $linha['produto_id'],
+            'tamanho' => (string) ($linha['tamanho_selecionado'] ?? ''),
             'quantidade' => (int) $linha['quantidade'],
             'nome' => $produto['nome'],
             'preco' => $produto['preco'],
@@ -206,6 +236,17 @@ function itensCarrinho(PDO $pdo, int $usuarioId): array
         ];
     }
     return $itens;
+}
+
+function produtosComTamanho(array $produto): array
+{
+    if (!eRoupa($produto)) {
+        return [];
+    }
+    $permitidos = ['P', 'M', 'G', 'GG'];
+    $disponiveis = array_map('trim', explode(',', strtoupper((string) ($produto['tamanho'] ?? ''))));
+    $validos = array_values(array_intersect($permitidos, $disponiveis));
+    return $validos ?: $permitidos;
 }
 
 function subtotalCarrinho(array $itens): float
@@ -239,7 +280,7 @@ function buscarCategorias(PDO $pdo): array
 
 function buscarProdutoPorId(PDO $pdo, int $id): ?array
 {
-    $produto = read($pdo, 'produtos', 'id = ?', [$id]);
+    $produto = read($pdo, 'produtos', 'id = ? AND ativo = 1', [$id]);
     if (!$produto) {
         return null;
     }
@@ -250,7 +291,7 @@ function buscarProdutoPorId(PDO $pdo, int $id): ?array
 
 function buscarProdutos(PDO $pdo, array $filtros): array
 {
-    $condicoes = [];
+    $condicoes = ['ativo = 1'];
     $parametros = [];
 
     if ($filtros['busca'] !== '') {
@@ -318,6 +359,25 @@ function statusPedido(): array
         'pagamento_confirmado' => 'Pagamento confirmado',
         'em_producao_separacao' => 'Em produção/separação',
         'enviado' => 'Enviado',
+        'disponivel_retirada' => 'Disponível para retirada',
         'concluido' => 'Concluído',
+        'cancelado' => 'Cancelado',
     ];
+}
+
+function cancelarPedido(PDO $pdo, int $pedidoId, ?int $usuarioId = null): void
+{
+    withTransaction($pdo, function (PDO $pdo) use ($pedidoId, $usuarioId): void {
+        $condicao = $usuarioId === null ? 'id = ?' : 'id = ? AND usuario_id = ?';
+        $parametros = $usuarioId === null ? [$pedidoId] : [$pedidoId, $usuarioId];
+        $pedido = read($pdo, 'pedidos', $condicao . ' FOR UPDATE', $parametros);
+        if (!$pedido || !in_array($pedido['status'], ['aguardando_pagamento', 'pagamento_confirmado', 'em_producao_separacao'], true)) {
+            throw new RuntimeException('Este pedido não pode mais ser cancelado.');
+        }
+        $itens = readAll($pdo, 'itens_pedido', 'pedido_id = ?', [$pedidoId]);
+        foreach ($itens as $item) {
+            query($pdo, 'UPDATE produtos SET estoque = estoque + ?, vendas = GREATEST(0, vendas - ?) WHERE id = ?', [(int) $item['quantidade'], (int) $item['quantidade'], (int) $item['produto_id']]);
+        }
+        update($pdo, 'pedidos', ['status' => 'cancelado', 'pagamento_confirmado' => 0], 'id = ?', [$pedidoId]);
+    });
 }

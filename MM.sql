@@ -53,6 +53,7 @@ CREATE TABLE
         cor VARCHAR(50),
         tamanho VARCHAR(50),
         destaque TINYINT (1) NOT NULL DEFAULT 0,
+        ativo TINYINT (1) NOT NULL DEFAULT 1,
         vendas INT NOT NULL DEFAULT 0,
         FOREIGN KEY (artista_id) REFERENCES artistas (id)
     );
@@ -101,9 +102,10 @@ CREATE TABLE
         id INT AUTO_INCREMENT PRIMARY KEY,
         usuario_id INT NOT NULL,
         produto_id INT NOT NULL,
+        tamanho_selecionado VARCHAR(20) NOT NULL DEFAULT '',
         quantidade INT NOT NULL DEFAULT 1,
         data_adicao TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE KEY carrinho_unico (usuario_id, produto_id),
+        UNIQUE KEY carrinho_unico (usuario_id, produto_id, tamanho_selecionado),
         FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE CASCADE,
         FOREIGN KEY (produto_id) REFERENCES produtos (id) ON DELETE CASCADE
     );
@@ -118,11 +120,14 @@ CREATE TABLE
             'pagamento_confirmado',
             'em_producao_separacao',
             'enviado',
-            'concluido'
+            'disponivel_retirada',
+            'concluido',
+            'cancelado'
         ) NOT NULL DEFAULT 'aguardando_pagamento',
         modalidade_entrega ENUM ('entrega', 'retirada') NOT NULL,
         endereco VARCHAR(255),
         frete DECIMAL(10, 2) NOT NULL DEFAULT 0,
+        desconto DECIMAL(10, 2) NOT NULL DEFAULT 0,
         forma_pagamento ENUM ('pix', 'cartao') NOT NULL,
         pagamento_confirmado TINYINT (1) NOT NULL DEFAULT 1,
         data_pedido TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
@@ -134,11 +139,19 @@ CREATE TABLE
         id INT AUTO_INCREMENT PRIMARY KEY,
         pedido_id INT NOT NULL,
         produto_id INT NOT NULL,
+        tamanho VARCHAR(20) NOT NULL DEFAULT '',
+        nome_produto VARCHAR(150) NOT NULL,
+        imagem_produto VARCHAR(255),
         quantidade INT NOT NULL,
         preco_unitario DECIMAL(10, 2) NOT NULL,
         FOREIGN KEY (pedido_id) REFERENCES pedidos (id),
         FOREIGN KEY (produto_id) REFERENCES produtos (id)
     );
+
+CREATE INDEX idx_pedidos_usuario_data ON pedidos (usuario_id, data_pedido);
+CREATE INDEX idx_pedidos_status_data ON pedidos (status, data_pedido);
+CREATE INDEX idx_itens_pedido_pedido ON itens_pedido (pedido_id);
+CREATE INDEX idx_enderecos_usuario_principal ON enderecos (usuario_id, principal);
 
 INSERT INTO
     usuarios (nome, email, senha, telefone, tipo)

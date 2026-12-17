@@ -3,13 +3,21 @@ $id = (int) ($_GET['id'] ?? 0);
 $produto = $pdo ? buscarProdutoPorId($pdo, $id) : null;
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     exigirLogin();
+    exigirCsrf();
     $uid = (int) usuarioAtual()['id'];
     if (isset($_POST['carrinho'])) {
-        $item = read($pdo, 'carrinho', 'usuario_id = ? AND produto_id = ?', [$uid, $id]);
+        $produtoAtual = $pdo ? buscarProdutoPorId($pdo, $id) : null;
+        $tamanhos = $produtoAtual ? produtosComTamanho($produtoAtual) : [];
+        $tamanho = trim((string) ($_POST['tamanho'] ?? ''));
+        if (!$produtoAtual || (int) $produtoAtual['estoque'] < 1 || ($tamanhos && !in_array($tamanho, $tamanhos, true)) || (!$tamanhos && $tamanho !== '')) {
+            mensagemFlash('erro', 'Produto indisponível ou tamanho inválido.');
+            redirecionar('produto.php?id=' . $id);
+        }
+        $item = read($pdo, 'carrinho', 'usuario_id = ? AND produto_id = ? AND tamanho_selecionado = ?', [$uid, $id, $tamanho]);
         if ($item) {
-            update($pdo, 'carrinho', ['quantidade' => (int) $item['quantidade'] + 1], 'usuario_id = ? AND produto_id = ?', [$uid, $id]);
+            update($pdo, 'carrinho', ['quantidade' => (int) $item['quantidade'] + 1], 'id = ? AND usuario_id = ?', [$item['id'], $uid]);
         } else {
-            create($pdo, 'carrinho', ['usuario_id' => $uid, 'produto_id' => $id, 'quantidade' => 1]);
+            create($pdo, 'carrinho', ['usuario_id' => $uid, 'produto_id' => $id, 'tamanho_selecionado' => $tamanho, 'quantidade' => 1]);
         }
         mensagemFlash('sucesso', 'Produto adicionado ao carrinho.');
     } elseif (isset($_POST['favorito'])) {
@@ -97,9 +105,9 @@ require 'includes/header.php'; ?>
                     <div class="seletor-tamanho">
                         <span class="seletor-tamanho__rotulo">Tamanho:</span>
                         <div class="seletor-tamanho__grade" role="radiogroup" aria-label="Selecione o tamanho">
-                            <?php foreach (['P', 'M', 'G', 'GG'] as $idx => $tam): ?>
+                            <?php foreach (produtosComTamanho($produto) as $tam): ?>
                                 <label class="seletor-tamanho__item">
-                                    <input type="radio" name="tamanho" value="<?= $tam ?>" form="form-carrinho" <?= $idx === 1 ? 'checked' : '' ?> class="seletor-tamanho__radio">
+                                    <input required type="radio" name="tamanho" value="<?= escapar($tam) ?>" form="form-carrinho" class="seletor-tamanho__radio">
                                     <span class="seletor-tamanho__botao"><?= $tam ?></span>
                                 </label>
                             <?php endforeach; ?>
@@ -109,9 +117,9 @@ require 'includes/header.php'; ?>
 
                 <div class="detalhe__acoes">
                     <?php if ($produto['estoque'] > 0): ?>
-                        <form method="post" id="form-carrinho"><button class="btn btn--primario" name="carrinho"><?= icone('sacola') ?> Adicionar ao carrinho</button></form>
+                    <form method="post" id="form-carrinho"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><button class="btn btn--primario" name="carrinho"><?= icone('sacola') ?> Adicionar ao carrinho</button></form>
                     <?php endif; ?>
-                    <form method="post"><button class="btn--texto btn--favorito<?= $jaFavoritado ? ' is-ativo' : '' ?>" name="favorito"><?= icone('coracao') ?> <?= $jaFavoritado ? 'Nos seus favoritos' : 'Salvar favorito' ?></button></form>
+                    <form method="post"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><button class="btn--texto btn--favorito<?= $jaFavoritado ? ' is-ativo' : '' ?>" name="favorito"><?= icone('coracao') ?> <?= $jaFavoritado ? 'Nos seus favoritos' : 'Salvar favorito' ?></button></form>
                 </div>
 
                 <?php if (eAdministrador()): ?>

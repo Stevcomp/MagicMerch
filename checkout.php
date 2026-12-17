@@ -30,6 +30,7 @@ $enderecoAtual = (int) ($_POST['endereco_id'] ?? ($enderecos[0]['id'] ?? 0));
 $pagamentoAtual = $_POST['pagamento'] ?? 'pix';
 
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrf();
     $modalidade = $_POST['modalidade'] ?? '';
     $pagamento = $_POST['pagamento'] ?? '';
     $endId = (int) ($_POST['endereco_id'] ?? 0);
@@ -43,45 +44,67 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if (!$endereco) $erro = 'Selecione um endereço de entrega.';
     }
     if (!$erro && !isset($_POST['atualizar_resumo'])) {
-        $produtos = indexarPorId(readAll($pdo, 'produtos'));
-        foreach ($itens as $i) {
-            if ((int) ($produtos[$i['produto_id']]['estoque'] ?? 0) < (int) $i['quantidade']) {
-                $erro = 'Estoque insuficiente para ' . $i['nome'];
-                break;
-            }
+        try {
+            $pedido = withTransaction($pdo, function (PDO $pdo) use ($uid, $modalidade, $pagamento, $endereco): int {
+                $linhas = query($pdo, 'SELECT c.produto_id, c.tamanho_selecionado, c.quantidade, p.nome, p.imagem, p.preco, p.estoque, p.vendas, p.ativo FROM carrinho c JOIN produtos p ON p.id = c.produto_id WHERE c.usuario_id = ? ORDER BY p.id FOR UPDATE', [$uid])->fetchAll();
+                if (!$linhas) {
+                    throw new RuntimeException('Seu carrinho está vazio.');
+                }
+                $porProduto = [];
+                foreach ($linhas as $linha) {
+                    $qtd = filter_var($linha['quantidade'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
+                    if (!$qtd || !(int) $linha['ativo']) {
+                        throw new RuntimeException('Há um item inválido ou indisponível no carrinho.');
+                    }
+                    $porProduto[(int) $linha['produto_id']] = ($porProduto[(int) $linha['produto_id']] ?? 0) + $qtd;
+                }
+                foreach ($porProduto as $produtoId => $qtd) {
+                    $estoque = query($pdo, 'SELECT estoque FROM produtos WHERE id = ? FOR UPDATE', [$produtoId])->fetchColumn();
+                    if ($estoque === false || (int) $estoque < $qtd) {
+                        throw new RuntimeException('Estoque insuficiente para um dos produtos. Revise o carrinho.');
+                    }
+                }
+                if ($modalidade === 'entrega') {
+                    $enderecoAtual = read($pdo, 'enderecos', 'id = ? AND usuario_id = ?', [(int) $endereco['id'], $uid]);
+                    if (!$enderecoAtual) {
+                        throw new RuntimeException('O endereço selecionado não está mais disponível.');
+                    }
+                    $textoEndereco = implode(', ', [$enderecoAtual['logradouro'], $enderecoAtual['numero'], $enderecoAtual['bairro'], $enderecoAtual['cidade'] . '/' . $enderecoAtual['estado']]);
+                    $frete = calcularFrete($modalidade, $enderecoAtual['estado']);
+                } else {
+                    $textoEndereco = 'Retirada na loja';
+                    $frete = 0.0;
+                }
+                $subtotal = array_sum(array_map(fn($i) => (float) $i['preco'] * (int) $i['quantidade'], $linhas));
+                $desconto = $pagamento === 'pix' ? round($subtotal * 0.05, 2) : 0.0;
+                $idPedido = (int) create($pdo, 'pedidos', [
+                    'usuario_id' => $uid, 'valor_total' => round($subtotal - $desconto + $frete, 2),
+                    'status' => 'pagamento_confirmado', 'modalidade_entrega' => $modalidade,
+                    'endereco' => $textoEndereco, 'frete' => $frete, 'desconto' => $desconto,
+                    'forma_pagamento' => $pagamento, 'pagamento_confirmado' => 1,
+                ]);
+                foreach ($linhas as $linha) {
+                    create($pdo, 'itens_pedido', [
+                        'pedido_id' => $idPedido, 'produto_id' => $linha['produto_id'],
+                        'tamanho' => $linha['tamanho_selecionado'], 'nome_produto' => $linha['nome'],
+                        'imagem_produto' => $linha['imagem'], 'quantidade' => $linha['quantidade'],
+                        'preco_unitario' => $linha['preco'],
+                    ]);
+                }
+                foreach ($porProduto as $produtoId => $qtd) {
+                    $atualizacao = query($pdo, 'UPDATE produtos SET estoque = estoque - ?, vendas = vendas + ? WHERE id = ? AND estoque >= ?', [$qtd, $qtd, $produtoId, $qtd]);
+                    if ($atualizacao->rowCount() !== 1) {
+                        throw new RuntimeException('O estoque mudou durante a compra. Revise o carrinho.');
+                    }
+                }
+                delete($pdo, 'carrinho', 'usuario_id = ?', [$uid]);
+                return $idPedido;
+            });
+            $_SESSION['pedido_confirmado'] = $pedido;
+            redirecionar('checkout.php?confirmacao=' . $pedido);
+        } catch (Throwable $e) {
+            $erro = $e instanceof RuntimeException ? $e->getMessage() : 'Não foi possível concluir a compra. O carrinho foi preservado.';
         }
-    }
-    if (!$erro && !isset($_POST['atualizar_resumo'])) {
-        $frete = calcularFrete($modalidade, $endereco['estado'] ?? '');
-        $sub = subtotalCarrinho($itens);
-        $desconto = $pagamento === 'pix' ? round($sub * 0.05, 2) : 0;
-        $texto = $endereco ? implode(', ', [$endereco['logradouro'], $endereco['numero'], $endereco['bairro'], $endereco['cidade'] . '/' . $endereco['estado']]) : 'Retirada na loja';
-        $pedido = (int) create($pdo, 'pedidos', [
-            'usuario_id' => $uid,
-            'valor_total' => $sub - $desconto + $frete,
-            'status' => 'pagamento_confirmado',
-            'modalidade_entrega' => $modalidade,
-            'endereco' => $texto,
-            'frete' => $frete,
-            'forma_pagamento' => $pagamento,
-            'pagamento_confirmado' => 1,
-        ]);
-        foreach ($itens as $i) {
-            create($pdo, 'itens_pedido', [
-                'pedido_id' => $pedido,
-                'produto_id' => $i['produto_id'],
-                'quantidade' => $i['quantidade'],
-                'preco_unitario' => $i['preco'],
-            ]);
-            $produto = $produtos[$i['produto_id']];
-            update($pdo, 'produtos', [
-                'estoque' => (int) $produto['estoque'] - (int) $i['quantidade'],
-                'vendas' => (int) $produto['vendas'] + (int) $i['quantidade'],
-            ], 'id = ?', [$i['produto_id']]);
-        }
-        delete($pdo, 'carrinho', 'usuario_id = ?', [$uid]);
-        $_SESSION['pedido_confirmado'] = $pedido;
-        redirecionar('checkout.php?confirmacao=' . $pedido);
     }
 }
 $subtotal = subtotalCarrinho($itens);
@@ -98,6 +121,7 @@ require 'includes/header.php'; ?>
     <header class="cabecalho-pagina"><h1>Finalização da compra</h1></header>
     <?php if ($erro): ?><p class="msg msg--erro"><?= escapar($erro) ?></p><?php endif; ?>
     <form method="post" class="checkout carrinho" id="form-checkout">
+        <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
         <div class="stack">
             <fieldset class="grupo">
                 <legend class="grupo__titulo">Entrega</legend>

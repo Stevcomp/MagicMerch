@@ -41,8 +41,9 @@ Programa de fidelidade simples (brinde a cada 10 itens comprados).
 
 Restrições **duráveis e vinculantes** (documento "Regras de Desenvolvimento do MagicMerch"):
 
-- Stack: **PHP + HTML5 + CSS3 + MySQL**. **Sem JavaScript** nesta etapa — toda interação
-  é link/âncora ou formulário POST; motion só via CSS.
+- Stack: **PHP + HTML5 + CSS3 + MySQL**. A aplicação PHP não usa JavaScript para os fluxos da loja; a vitrine estática em `docs/` pode usar JavaScript e armazenamento local somente com dados fictícios.
+- Checkout, estoque e cancelamentos que alterem múltiplos registros usam transações PDO na mesma conexão.
+- O CRUD compartilhado pode oferecer consultas parametrizadas e suporte transacional quando necessário, mantendo o acesso ao banco centralizado.
 - Todo acesso a banco passa pelo **CRUD** de `config/crud.php`
   (`create/readAll/read/update/delete/sanitizeIdentifier`). Proibido criar ORM,
   Query Builder, Repository, Service, DAO, novas camadas de persistência ou novas
@@ -84,7 +85,7 @@ modalidade de entrega (entrega/retirada).
 
 1. Fazer só o necessário, bem feito — nada além do escopo.
 2. Reutilizar antes de criar (funções, componentes, classes CSS, páginas existentes).
-3. O CRUD existente é o limite da interação com o banco.
+3. O CRUD existente centraliza a interação com o banco e pode ser ampliado de forma pontual para suportar consultas e transações seguras.
 4. Toda página deve parecer continuação natural da Home — um só sistema visual.
 5. O código precisa ser compreensível e apresentável por um estudante.
 
