@@ -5,7 +5,7 @@ Loja virtual de produtos de artistas e cultura pop, desenvolvida em equipe como 
 **PHP · MySQL · PDO · HTML · CSS**  
 **Demonstração interativa em JavaScript**
 
-<!-- Após o deploy, substitua este comentário por [Explorar a loja](URL_DA_VERCEL) -->
+https://magicmerch-kappa.vercel.app/index.html
 
 ## Experimente a loja
 
