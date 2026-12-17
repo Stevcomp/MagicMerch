@@ -21,12 +21,25 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         }
         mensagemFlash('sucesso', 'Produto adicionado ao carrinho.');
     } elseif (isset($_POST['favorito'])) {
-        if (!read($pdo, 'favoritos', 'usuario_id = ? AND produto_id = ?', [$uid, $id])) {
+        if (read($pdo, 'favoritos', 'usuario_id = ? AND produto_id = ?', [$uid, $id])) {
+            delete($pdo, 'favoritos', 'usuario_id = ? AND produto_id = ?', [$uid, $id]);
+            mensagemFlash('sucesso', 'Produto removido dos favoritos.');
+        } else {
             create($pdo, 'favoritos', ['usuario_id' => $uid, 'produto_id' => $id]);
+            mensagemFlash('sucesso', 'Produto salvo nos favoritos.');
         }
-        mensagemFlash('sucesso', 'Produto salvo nos favoritos.');
+    } elseif (isset($_POST['excluir_avaliacao'])) {
+        delete($pdo, 'avaliacoes', 'usuario_id = ? AND produto_id = ?', [$uid, $id]);
+        mensagemFlash('sucesso', 'Avaliação removida.');
     } else {
-        $dados = ['nota' => (int) $_POST['nota'], 'comentario' => trim($_POST['comentario'])];
+        $nota = filter_var($_POST['nota'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 1, 'max_range' => 5]]);
+        $comentario = trim((string) ($_POST['comentario'] ?? ''));
+        $comprou = query($pdo, "SELECT 1 FROM itens_pedido i JOIN pedidos p ON p.id = i.pedido_id WHERE p.usuario_id = ? AND i.produto_id = ? AND p.pagamento_confirmado = 1 AND p.status IN ('pagamento_confirmado','em_producao_separacao','enviado','disponivel_retirada','concluido') LIMIT 1", [$uid, $id])->fetchColumn();
+        if ($nota === false || $comentario === '' || mb_strlen($comentario) > 2000 || !$comprou) {
+            mensagemFlash('erro', 'A avaliação exige compra confirmada e comentário válido.');
+            redirecionar('produto.php?id=' . $id);
+        }
+        $dados = ['nota' => $nota, 'comentario' => $comentario];
         if (read($pdo, 'avaliacoes', 'usuario_id = ? AND produto_id = ?', [$uid, $id])) {
             update($pdo, 'avaliacoes', $dados, 'usuario_id = ? AND produto_id = ?', [$uid, $id]);
         } else {
@@ -36,14 +49,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     }
     redirecionar('produto.php?id=' . $id);
 }
-// Avaliações do produto com o nome de quem avaliou (join resolvido em PHP).
+// Avaliações e autores limitados ao produto atual.
 $avaliacoes = [];
 if ($produto) {
-    $usuarios = indexarPorId(readAll($pdo, 'usuarios'));
-    foreach (readAll($pdo, 'avaliacoes', 'produto_id = ? ORDER BY data_avaliacao DESC', [$id]) as $a) {
-        $a['nome'] = $usuarios[$a['usuario_id']]['nome'] ?? '';
-        $avaliacoes[] = $a;
-    }
+    $avaliacoes = query($pdo, 'SELECT a.*, u.nome FROM avaliacoes a JOIN usuarios u ON u.id = a.usuario_id WHERE a.produto_id = ? ORDER BY a.data_avaliacao DESC', [$id])->fetchAll();
 }
 $jaFavoritado = $produto && estaLogado()
     ? (bool) read($pdo, 'favoritos', 'usuario_id = ? AND produto_id = ?', [(int) usuarioAtual()['id'], $id])
@@ -142,15 +151,21 @@ require 'includes/header.php'; ?>
             </h2>
 
             <?php if (estaLogado()): ?>
+                <?php $minhaAvaliacao = read($pdo, 'avaliacoes', 'usuario_id = ? AND produto_id = ?', [(int) usuarioAtual()['id'], $id]); ?>
+                <?php $podeAvaliar = (bool) query($pdo, "SELECT 1 FROM itens_pedido i JOIN pedidos p ON p.id = i.pedido_id WHERE p.usuario_id = ? AND i.produto_id = ? AND p.pagamento_confirmado = 1 AND p.status IN ('pagamento_confirmado','em_producao_separacao','enviado','disponivel_retirada','concluido') LIMIT 1", [(int) usuarioAtual()['id'], $id])->fetchColumn(); ?>
+                <?php if ($podeAvaliar): ?>
                 <form method="post" class="form-card mb-6">
+                    <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                     <label>Nota
                         <select name="nota">
-                            <option>5</option><option>4</option><option>3</option><option>2</option><option>1</option>
+                            <?php foreach ([5,4,3,2,1] as $notaOpcao): ?><option value="<?= $notaOpcao ?>" <?= (int) ($minhaAvaliacao['nota'] ?? 5) === $notaOpcao ? 'selected' : '' ?>><?= $notaOpcao ?></option><?php endforeach; ?>
                         </select>
                     </label>
-                    <label>Comentário<textarea required name="comentario" placeholder="O que você achou?"></textarea></label>
-                    <button class="btn btn--primario">Publicar avaliação</button>
+                    <label>Comentário<textarea required maxlength="2000" name="comentario" placeholder="O que você achou?"><?= escapar($minhaAvaliacao['comentario'] ?? '') ?></textarea></label>
+                    <button class="btn btn--primario"><?= $minhaAvaliacao ? 'Atualizar avaliação' : 'Publicar avaliação' ?></button>
                 </form>
+                <?php if ($minhaAvaliacao): ?><form method="post"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><button class="btn--texto btn--texto--perigo" name="excluir_avaliacao" value="1">Excluir minha avaliação</button></form><?php endif; ?>
+                <?php else: ?><p class="msg msg--aviso">A avaliação fica disponível após uma compra confirmada deste produto.</p><?php endif; ?>
             <?php else: ?>
                 <p class="msg msg--aviso"><a href="login.php">Entre</a> para avaliar este produto.</p>
             <?php endif; ?>

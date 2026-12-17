@@ -7,6 +7,19 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (isset($_POST['excluir'])) {
         update($pdo, 'produtos', ['ativo' => 0], 'id = ?', [(int) $_POST['id']]);
     } else {
+        $precoTexto = str_replace(',', '.', trim((string) ($_POST['preco'] ?? '')));
+        $preco = filter_var($precoTexto, FILTER_VALIDATE_FLOAT);
+        $estoque = filter_var($_POST['estoque'] ?? null, FILTER_VALIDATE_INT, ['options' => ['min_range' => 0]]);
+        $artistaValido = read($pdo, 'artistas', 'id = ?', [(int) ($_POST['artista_id'] ?? 0)]);
+        $categoria = strtolower(trim((string) ($_POST['categoria'] ?? '')));
+        $tamanhoInformado = trim((string) ($_POST['tamanho'] ?? ''));
+        $categoriasPermitidas = ['camiseta','moletom','caneca','poster','acessorio','ecobag'];
+        $tamanhosInformados = $tamanhoInformado === '' ? [] : array_map('trim', explode(',', strtoupper($tamanhoInformado)));
+        $tamanhosValidos = !in_array($categoria, ['camiseta','moletom'], true) || (!array_diff($tamanhosInformados, ['P','M','G','GG']) && $tamanhosInformados);
+        if (trim((string) ($_POST['nome'] ?? '')) === '' || mb_strlen(trim((string) $_POST['nome'])) > 150 || trim((string) ($_POST['descricao'] ?? '')) === '' || mb_strlen((string) $_POST['descricao']) > 5000 || $preco === false || $preco <= 0 || $estoque === false || !$artistaValido || !in_array($categoria, $categoriasPermitidas, true) || !$tamanhosValidos || mb_strlen($tamanhoInformado) > 50) {
+            mensagemFlash('erro', 'Confira nome, descrição, preço, artista, categoria e estoque.');
+            redirecionar('produtos.php');
+        }
         $imagemCaminho = trim($_POST['imagem'] ?? '');
 
         if (isset($_FILES['arquivo_imagem']) && $_FILES['arquivo_imagem']['error'] === UPLOAD_ERR_OK) {
@@ -28,13 +41,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         $dados = [
             'nome' => trim($_POST['nome']),
             'descricao' => trim($_POST['descricao']),
-            'preco' => (float) $_POST['preco'],
+            'preco' => $preco,
             'artista_id' => (int) $_POST['artista_id'],
-            'categoria' => trim($_POST['categoria']),
-            'estoque' => (int) $_POST['estoque'],
+            'categoria' => $categoria,
+            'estoque' => $estoque,
             'imagem' => $imagemCaminho,
             'cor' => trim($_POST['cor']),
-            'tamanho' => trim($_POST['tamanho']),
+            'tamanho' => $tamanhoInformado,
             'destaque' => (int) isset($_POST['destaque']),
             'ativo' => (int) isset($_POST['ativo']),
         ];

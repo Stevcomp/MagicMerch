@@ -1,51 +1,40 @@
 # MagicMerch
 
-Loja virtual de produtos relacionados a artistas e à cultura pop, desenvolvida como projeto acadêmico com PHP, MySQL, HTML e CSS. O sistema inclui uma área para clientes e um painel administrativo.
+E-commerce acadêmico de produtos ligados a artistas e à cultura pop. A aplicação principal usa PHP, MySQL e PDO; a vitrine em `docs/` é uma demonstração estática com dados fictícios.
 
 ## Requisitos
 
-- XAMPP (Apache e MySQL)
-- PHP com PDO e suporte a MySQL
-- Navegador web
+- XAMPP com Apache, MySQL/MariaDB e PHP com PDO MySQL.
+- Navegador moderno.
 
-## Instalação local
+## Instalação nova no XAMPP
 
-1. Coloque a pasta do projeto em `C:\xampp\htdocs\MagicMerch`.
-2. Inicie Apache e MySQL pelo painel do XAMPP.
-3. Abra o phpMyAdmin em `http://localhost/phpmyadmin` e importe o arquivo `MM.sql`. O script cria e popula o banco `magicmerch_db`.
-4. Confira as credenciais em `config/database.php`. A configuração padrão usa `localhost`, banco `magicmerch_db`, usuário `root` e senha vazia, como na instalação padrão do XAMPP.
-5. Acesse `http://localhost/MagicMerch/`.
+1. Copie a pasta para `C:\xampp\htdocs\MagicMerch`.
+2. Inicie Apache e MySQL no painel do XAMPP.
+3. Em `http://localhost/phpmyadmin`, importe uma única vez o arquivo `MM.sql`. Ele cria o banco `magicmerch_db`, as tabelas e registros fictícios.
+4. A configuração padrão usa `localhost`, `magicmerch_db`, usuário `root` e senha vazia, comum no XAMPP local.
+5. Opcionalmente, copie `.env.example` para `.env` e ajuste `MAGICMERCH_DB_HOST`, `MAGICMERCH_DB_NAME`, `MAGICMERCH_DB_USER` e `MAGICMERCH_DB_PASSWORD`. O arquivo `.env` é carregado pela aplicação e não deve ser versionado.
+6. Abra `http://localhost/MagicMerch/`.
 
-## Acesso de demonstração
+## Atualização de uma instalação existente
 
-- Painel administrativo: `admin@magicmerch.local`
-- Senha: `MagicMerch123!`
-- Para testar como cliente, crie uma conta pela página de cadastro.
+Faça backup do banco antes da atualização. Importe `database/migrations/v2.sql` e depois `database/migrations/v3.sql`, nesta ordem, pelo phpMyAdmin. Se o banco já recebeu v2, importe somente v3. Cada migração deve ser executada uma única vez. Elas acrescentam campos e relacionamentos sem recriar o banco. Em seguida, atualize os arquivos do projeto. Não importe `MM.sql` sobre uma instalação existente: esse arquivo é destinado a uma instalação nova.
 
-## Funcionalidades
+## Contas fictícias
 
-- Catálogo com busca, filtros e ordenação; páginas de produto e artista.
-- Cadastro, login, perfil e gerenciamento de endereços.
-- Favoritos, avaliações e carrinho associado à conta.
-- Checkout com entrega ou retirada, cálculo de frete e registro de pedidos.
-- Área do cliente para acompanhar pedidos e fidelidade.
-- Painel administrativo para consultar pedidos e gerenciar produtos, estoque e suporte.
+- Administrador: `admin@magicmerch.local` / `MagicMerch123!`
+- Cliente: `joao@email.com` / `password`
 
-## Estrutura principal
+As senhas do banco são hashes e as contas existem somente para demonstração local. Altere-as em qualquer ambiente compartilhado.
 
-- `index.php`, `produtos.php`, `artistas.php` e demais páginas na raiz: experiência de compra.
-- `admin/`: painel administrativo.
-- `includes/`: cabeçalho, rodapé e componentes compartilhados.
-- `config/`: conexão com banco, CRUD e funções comuns.
-- `assets/`: folhas de estilo e imagens.
-- `MM.sql`: estrutura e dados iniciais do banco.
+## Fluxos simulados
 
-## Observações
+Checkout e pagamentos são simulados; não são solicitados dados bancários. O frete e o desconto Pix são recalculados no servidor. A alteração de senha exige sessão autenticada e senha atual. Não há recuperação pública por e-mail porque o projeto não envia mensagens.
 
-O pagamento e a recuperação de senha são simulações locais; o projeto não se conecta a gateways de pagamento nem envia e-mails. Os dados de exemplo são fictícios. A configuração padrão é voltada ao ambiente local do XAMPP e deve ser ajustada antes de qualquer hospedagem pública.
+## Demonstração estática
 
-## GitHub Pages (vitrine estática)
+Abra `docs/index.html` localmente ou publique pelo workflow `.github/workflows/pages.yml`. A demonstração usa produtos fictícios e `localStorage` no navegador para favoritos, carrinho e pedidos simulados. Nenhuma informação é enviada ao servidor. Use “Reiniciar demonstração” para limpar os dados locais.
 
-O GitHub Pages publica uma versão apenas visual do projeto, sem PHP, banco de dados, login ou compra. A aplicação original continua disponível localmente conforme as instruções acima.
+## Verificações
 
-Para publicar, envie o repositório à branch `main` e, em **Settings → Pages**, selecione **GitHub Actions** como origem. O workflow `.github/workflows/pages.yml` publica as páginas de `docs/` e os recursos visuais de `assets/` a cada atualização da branch.
+As verificações estáticas disponíveis são `node --check docs/demo.js`, `node scripts/check-static-demo.js`, `node scripts/check-post-csrf.js` e `node scripts/check-schema.js`. Com PHP disponível, valide os arquivos com `php -l arquivo.php`, importe `MM.sql` em um banco vazio e siga o roteiro de teste manual de cadastro, carrinho, tamanhos, checkout, cancelamento, avaliações, endereços, suporte e painel administrativo. O ambiente local do XAMPP é necessário para validar o comportamento integrado com MySQL.

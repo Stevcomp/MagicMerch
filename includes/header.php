@@ -54,6 +54,7 @@ try {
                         <a href="artistas.php">Artistas e bandas</a>
                         <a href="suporte.php">Suporte</a>
                         <a href="<?= estaLogado() ? 'perfil.php' : 'login.php' ?>"><?= estaLogado() ? 'Minha conta' : 'Entrar' ?></a>
+                        <?php if (estaLogado()): ?><a href="favoritos.php">Meus favoritos</a><?php endif; ?>
                     </div>
                 </details>
             </div>

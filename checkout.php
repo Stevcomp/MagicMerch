@@ -6,12 +6,16 @@ $confirmacao = isset($_GET['confirmacao']) && (int) ($_SESSION['pedido_confirmad
 if ($confirmacao) {
     $pedidoConfirmado = (int) $_GET['confirmacao'];
     unset($_SESSION['pedido_confirmado']);
+    $dadosConfirmacao = read($pdo, 'pedidos', 'id = ? AND usuario_id = ?', [$pedidoConfirmado, $uid]);
+    if (!$dadosConfirmacao) redirecionar('perfil.php');
     require 'includes/header.php'; ?>
     <main class="container pagina">
         <section class="vazio confirmacao-pedido" aria-labelledby="titulo-confirmacao">
             <span class="vazio__inicial" aria-hidden="true">✓</span>
             <h1 id="titulo-confirmacao">Pedido confirmado!</h1>
             <p>Seu pedido <strong>#<?= $pedidoConfirmado ?></strong> foi registrado com sucesso.</p>
+            <p><?= escapar(date('d/m/Y H:i', strtotime($dadosConfirmacao['data_pedido']))) ?> · <?= valorMoeda((float) $dadosConfirmacao['valor_total']) ?></p>
+            <p><?= escapar($dadosConfirmacao['forma_pagamento']) ?> simulado · <?= escapar($dadosConfirmacao['modalidade_entrega']) ?> · <?= escapar(statusPedido()[$dadosConfirmacao['status']] ?? $dadosConfirmacao['status']) ?></p>
             <a class="btn btn--primario" href="perfil.php?pedido=<?= $pedidoConfirmado ?>">Ver meus pedidos</a>
         </section>
     </main>
@@ -46,7 +50,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if (!$erro && !isset($_POST['atualizar_resumo'])) {
         try {
             $pedido = withTransaction($pdo, function (PDO $pdo) use ($uid, $modalidade, $pagamento, $endereco): int {
-                $linhas = query($pdo, 'SELECT c.produto_id, c.tamanho_selecionado, c.quantidade, p.nome, p.imagem, p.preco, p.estoque, p.vendas, p.ativo FROM carrinho c JOIN produtos p ON p.id = c.produto_id WHERE c.usuario_id = ? ORDER BY p.id FOR UPDATE', [$uid])->fetchAll();
+                $linhas = query($pdo, 'SELECT c.produto_id, c.tamanho_selecionado, c.quantidade, p.nome, p.imagem, p.preco, p.estoque, p.vendas, p.ativo, p.categoria, p.tamanho FROM carrinho c JOIN produtos p ON p.id = c.produto_id WHERE c.usuario_id = ? ORDER BY p.id FOR UPDATE', [$uid])->fetchAll();
                 if (!$linhas) {
                     throw new RuntimeException('Seu carrinho está vazio.');
                 }
@@ -55,6 +59,10 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
                     $qtd = filter_var($linha['quantidade'], FILTER_VALIDATE_INT, ['options' => ['min_range' => 1]]);
                     if (!$qtd || !(int) $linha['ativo']) {
                         throw new RuntimeException('Há um item inválido ou indisponível no carrinho.');
+                    }
+                    $tamanhos = produtosComTamanho($linha);
+                    if (($tamanhos && !in_array($linha['tamanho_selecionado'], $tamanhos, true)) || (!$tamanhos && $linha['tamanho_selecionado'] !== '')) {
+                        throw new RuntimeException('Revise os tamanhos selecionados no carrinho.');
                     }
                     $porProduto[(int) $linha['produto_id']] = ($porProduto[(int) $linha['produto_id']] ?? 0) + $qtd;
                 }

@@ -4,11 +4,13 @@ require_once __DIR__ . '/config/app.php';
 // Upload de banner/ícone do artista pelo admin, direto nesta página.
 if ($_SERVER['REQUEST_METHOD'] === 'POST' && isset($_POST['campo_imagem'])) {
     exigirAdministrador();
+    exigirCsrf();
     $artistaIdPost = (int) ($_POST['artista_id'] ?? 0);
     $coluna = $_POST['campo_imagem'] === 'banner' ? 'imagem_banner' : 'imagem';
     if ($artistaIdPost && isset($_FILES['nova_imagem']) && $_FILES['nova_imagem']['error'] === UPLOAD_ERR_OK) {
         $ext = strtolower(pathinfo(basename($_FILES['nova_imagem']['name']), PATHINFO_EXTENSION));
-        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'svg', 'gif'], true)) {
+        $mime = (new finfo(FILEINFO_MIME_TYPE))->file($_FILES['nova_imagem']['tmp_name']);
+        if (in_array($ext, ['jpg', 'jpeg', 'png', 'webp', 'gif'], true) && in_array($mime, ['image/jpeg','image/png','image/webp','image/gif'], true) && $_FILES['nova_imagem']['size'] <= 5 * 1024 * 1024) {
             $nomeArquivo = 'artista_' . $artistaIdPost . '_' . $coluna . '_' . time() . '.' . $ext;
             $destino = __DIR__ . '/assets/img/artistas/' . $nomeArquivo;
             if (move_uploaded_file($_FILES['nova_imagem']['tmp_name'], $destino)) {
@@ -31,7 +33,7 @@ $disponibilidades = ['' => 'Todos', 'em_estoque' => 'Em estoque', 'esgotados' =>
 
 if ($pdo && !$colecao) {
     $arts = buscarArtistas($pdo);
-    $totais = contarProdutosPorArtista(readAll($pdo, 'produtos'));
+    $totais = contarProdutosPorArtista(readAll($pdo, 'produtos', 'ativo = 1'));
     foreach ($arts as &$a) {
         $a['total'] = $totais[$a['id']] ?? 0;
     }
@@ -58,7 +60,7 @@ if ($pdo && !$colecao) {
         if (!array_key_exists($filtros['disponibilidade'], $disponibilidades)) {
             $filtros['disponibilidade'] = '';
         }
-        $itensArtista = readAll($pdo, 'produtos', 'artista_id = ?', [$id]);
+        $itensArtista = readAll($pdo, 'produtos', 'artista_id = ? AND ativo = 1', [$id]);
         $categorias = array_values(array_unique(array_column($itensArtista, 'categoria')));
         sort($categorias);
         $produtos = buscarProdutos($pdo, $filtros);
@@ -130,12 +132,14 @@ require __DIR__ . '/includes/header.php';
             <div class="colecao__admin-fotos">
                 <p class="colecao__admin-titulo">Modo administrador — enviar novas fotos</p>
                 <form method="post" enctype="multipart/form-data" class="colecao__admin-form">
+                    <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                     <input type="hidden" name="artista_id" value="<?= (int) $id ?>">
                     <input type="hidden" name="campo_imagem" value="banner">
                     <label>Banner <input type="file" name="nova_imagem" accept="image/*" required></label>
                     <button type="submit" class="btn btn--linha">Enviar banner</button>
                 </form>
                 <form method="post" enctype="multipart/form-data" class="colecao__admin-form">
+                    <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                     <input type="hidden" name="artista_id" value="<?= (int) $id ?>">
                     <input type="hidden" name="campo_imagem" value="icone">
                     <label>Ícone <input type="file" name="nova_imagem" accept="image/*" required></label>

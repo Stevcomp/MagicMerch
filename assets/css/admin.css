@@ -601,3 +601,9 @@ table button:hover {
     font-size: 0.875rem;
 }
 
+:focus-visible { outline:3px solid var(--razzmatazz); outline-offset:3px; }
+table { display:block; max-width:100%; overflow-x:auto; }
+img { max-width:100%; height:auto; }
+textarea,input,select { max-width:100%; }
+@media(max-width:600px) { .cards-resumo { grid-template-columns:1fr; } .grid-dashboard--duas-colunas { grid-template-columns:1fr; } }
+

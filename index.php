@@ -7,7 +7,7 @@ require_once 'includes/header.php';
 $artistasDestaque = [];
 $destaques = [];
 if ($pdo) {
-    $produtos = readAll($pdo, 'produtos');
+    $produtos = readAll($pdo, 'produtos', 'ativo = 1');
     $artistasPorId = indexarPorId(readAll($pdo, 'artistas'));
     $totais = contarProdutosPorArtista($produtos);
 

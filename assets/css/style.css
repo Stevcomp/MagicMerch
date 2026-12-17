@@ -2355,3 +2355,10 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+:focus-visible { outline: 3px solid var(--razzmatazz); outline-offset: 3px; }
+.conta-navegacao,.paginacao,.demo-nav { display:flex; flex-wrap:wrap; align-items:center; gap:.75rem; margin:1rem 0; }
+.conta-navegacao a,.demo-nav a,.demo-nav button { color:var(--razzmatazz); font-weight:600; }
+.pedido-etapas { display:flex; flex-wrap:wrap; gap:1rem; padding-left:1.25rem; }
+.pedido-etapas .is-ativo { color:var(--razzmatazz); font-weight:700; }
+@media(max-width:600px) { .pedido { flex-wrap:wrap; } .pedido-etapas { display:grid; grid-template-columns:1fr 1fr; } .conta-navegacao { gap:.5rem; } }

@@ -3,16 +3,17 @@ require_once __DIR__ . '/config/app.php';
 
 $erro = '';
 if ($_SERVER['REQUEST_METHOD'] === 'POST') {
+    exigirCsrf();
     if ($pdo === null) {
         $erro = 'Não foi possível concluir a operação. Verifique a importação do banco.';
     } else {
         if (($_POST['acao'] ?? '') === 'cadastrar') {
-            $nome = trim($_POST['nome']);
-            $email = trim($_POST['email']);
+            $nome = trim((string) ($_POST['nome'] ?? ''));
+            $email = trim((string) ($_POST['email'] ?? ''));
             $senha = $_POST['senha'] ?? '';
             $telefone = trim($_POST['telefone'] ?? '');
 
-            if ($nome === '' || !filter_var($email, FILTER_VALIDATE_EMAIL) || strlen($senha) < 8) {
+            if ($nome === '' || mb_strlen($nome) > 100 || !filter_var($email, FILTER_VALIDATE_EMAIL) || mb_strlen($email) > 100 || strlen($senha) < 8 || mb_strlen($telefone) > 20) {
                 $erro = 'Informe nome, e-mail válido e senha com ao menos 8 caracteres.';
             } elseif (read($pdo, 'usuarios', 'email = ?', [$email])) {
                 $erro = 'Este e-mail já possui cadastro.';
@@ -44,6 +45,7 @@ require 'includes/header.php'; ?>
             <?php if ($erro): ?><p class="msg msg--erro"><?= escapar($erro) ?></p><?php endif; ?>
 
             <form method="post" class="stack">
+                <input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>">
                 <input type="hidden" name="acao" value="cadastrar">
                 <label class="campo"><span>Nome completo</span><input required name="nome" value="<?= escapar($_POST['nome'] ?? '') ?>"></label>
                 <label class="campo"><span>E-mail</span><input required type="email" name="email" value="<?= escapar($_POST['email'] ?? '') ?>"></label>

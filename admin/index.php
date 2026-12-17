@@ -4,95 +4,18 @@ $subtituloAdmin = 'Visão geral da sua loja';
 $paginaAdminAtiva = 'dashboard';
 require __DIR__ . '/../includes/cabecalho-admin.php';
 
-// Carregamento dos dados disponíveis no banco.
-$pedidos = readAll($pdo, 'pedidos', '1 ORDER BY data_pedido DESC');
-$itensPedido = readAll($pdo, 'itens_pedido');
-$produtos = readAll($pdo, 'produtos', '1 ORDER BY vendas DESC, id DESC');
-$artistas = indexarPorId(readAll($pdo, 'artistas'));
-$usuarios = indexarPorId(readAll($pdo, 'usuarios'));
-
-// 1. CARDS DE RESUMO
-$totalVendas = $totalPedidos = $totalProdutosVendidos = $totalProdutosEstoque = 0;
-if (!empty($pedidos)) {
-    $totalVendas = 0;
-    foreach ($pedidos as $ped) {
-        if ((int) ($ped['pagamento_confirmado'] ?? 0) === 1 && $ped['status'] !== 'cancelado') {
-            $totalVendas += (float) $ped['valor_total'];
-        }
-    }
-    $totalPedidos = count($pedidos);
-
-    $totalProdutosVendidos = 0;
-    foreach ($itensPedido as $item) {
-        $totalProdutosVendidos += (int) $item['quantidade'];
-    }
-
-    $totalProdutosEstoque = 0;
-    foreach ($produtos as $p) {
-        $totalProdutosEstoque += (int) $p['estoque'];
-    }
-}
-
-// 2. PEDIDOS RECENTES
-$pedidosTabela = [];
-if (!empty($pedidos)) {
-    $itensPorPedido = [];
-    $produtosPorId = indexarPorId($produtos);
-    foreach ($itensPedido as $item) {
-        $pId = $item['pedido_id'];
-        if (!isset($itensPorPedido[$pId])) {
-            $itensPorPedido[$pId] = $produtosPorId[$item['produto_id']]['nome'] ?? 'Produto';
-        }
-    }
-
-    $statusLegendas = statusPedido();
-    foreach (array_slice($pedidos, 0, 5) as $ped) {
-        $uId = $ped['usuario_id'];
-        $clienteNome = $usuarios[$uId]['nome'] ?? 'Cliente';
-        $produtoNome = $itensPorPedido[$ped['id']] ?? 'Merch oficial';
-        $dataFmt = !empty($ped['data_pedido']) ? date('d/m/Y', strtotime($ped['data_pedido'])) : date('d/m/Y');
-        $pedidosTabela[] = [
-            'id' => '#' . $ped['id'],
-            'cliente' => $clienteNome,
-            'produto' => $produtoNome,
-            'data' => $dataFmt,
-            'valor' => valorMoeda((float) $ped['valor_total']),
-            'status' => $statusLegendas[$ped['status']] ?? ucfirst(str_replace('_', ' ', $ped['status'])),
-            'status_slug' => $ped['status']
-        ];
-    }
-}
-
-// 3. ESTOQUE
-$estoqueLista = [];
-if (!empty($produtos)) {
-    $produtosEstoque = $produtos;
-    usort($produtosEstoque, fn($a, $b) => (int) $a['estoque'] <=> (int) $b['estoque']);
-    foreach (array_slice($produtosEstoque, 0, 4) as $p) {
-        $qtd = (int) $p['estoque'];
-        $estoqueLista[] = [
-            'nome' => $p['nome'],
-            'quantidade' => $qtd,
-            'baixo' => $qtd <= 5,
-            'porcentagem' => min(100, max(8, (int) round(($qtd / 30) * 100)))
-        ];
-    }
-}
-
-// 4. PRODUTOS MAIS VENDIDOS
-$maisVendidosLista = [];
-if (!empty($produtos)) {
-    foreach (array_slice($produtos, 0, 4) as $p) {
-        $art = $artistas[$p['artista_id']]['nome'] ?? 'Artista';
-        $maisVendidosLista[] = [
-            'nome' => $p['nome'],
-            'artista' => $art,
-            'vendas' => (int) ($p['vendas'] ?? 0),
-            'preco' => valorMoeda((float) $p['preco']),
-            'imagem' => obterCaminhoImagem($p['imagem'] ?? null, 'produtos', $p['id'])
-        ];
-    }
-}
+$resumo = query($pdo, "SELECT COUNT(*) pedidos, COALESCE(SUM(CASE WHEN pagamento_confirmado=1 AND status<>'cancelado' THEN valor_total ELSE 0 END),0) faturamento, SUM(status IN ('aguardando_pagamento','pagamento_confirmado','em_producao_separacao')) pendentes FROM pedidos")->fetch();
+$totalPedidos = (int) $resumo['pedidos'];
+$totalVendas = (float) $resumo['faturamento'];
+$pedidosPendentes = (int) $resumo['pendentes'];
+$totalProdutosAtivos = (int) query($pdo, 'SELECT COUNT(*) FROM produtos WHERE ativo=1')->fetchColumn();
+$totalProdutosEstoque = (int) query($pdo, 'SELECT COALESCE(SUM(estoque),0) FROM produtos WHERE ativo=1')->fetchColumn();
+$totalProdutosVendidos = (int) query($pdo, "SELECT COALESCE(SUM(i.quantidade),0) FROM itens_pedido i JOIN pedidos p ON p.id=i.pedido_id WHERE p.pagamento_confirmado=1 AND p.status<>'cancelado'")->fetchColumn();
+$totalEstoqueBaixo = (int) query($pdo, 'SELECT COUNT(*) FROM produtos WHERE ativo=1 AND estoque <= 5')->fetchColumn();
+$recentes = query($pdo, 'SELECT p.*, u.nome cliente, (SELECT COALESCE(i.nome_produto, pr.nome) FROM itens_pedido i LEFT JOIN produtos pr ON pr.id=i.produto_id WHERE i.pedido_id=p.id ORDER BY i.id LIMIT 1) produto FROM pedidos p JOIN usuarios u ON u.id=p.usuario_id ORDER BY p.data_pedido DESC LIMIT 5')->fetchAll();
+$pedidosTabela = array_map(fn($p) => ['id'=>'#'.$p['id'], 'cliente'=>$p['cliente'], 'produto'=>$p['produto'] ?: 'Pedido sem itens', 'data'=>date('d/m/Y', strtotime($p['data_pedido'])), 'valor'=>valorMoeda((float)$p['valor_total']), 'status'=>statusPedido()[$p['status']] ?? $p['status'], 'status_slug'=>$p['status']], $recentes);
+$estoqueLista = array_map(function($p) { $q=(int)$p['estoque']; return ['nome'=>$p['nome'],'quantidade'=>$q,'baixo'=>$q<=5,'porcentagem'=>min(100,max(8,(int)round(($q/30)*100)))]; }, query($pdo, 'SELECT nome, estoque FROM produtos WHERE ativo=1 ORDER BY estoque, nome LIMIT 4')->fetchAll());
+$maisVendidosLista = array_map(fn($p) => ['nome'=>$p['nome'],'artista'=>$p['artista'],'vendas'=>(int)$p['vendas'],'preco'=>valorMoeda((float)$p['preco']),'imagem'=>obterCaminhoImagem($p['imagem'],'produtos',$p['id'])], query($pdo, 'SELECT p.*, a.nome artista FROM produtos p JOIN artistas a ON a.id=p.artista_id WHERE p.ativo=1 ORDER BY p.vendas DESC, p.id DESC LIMIT 4')->fetchAll());
 ?>
 
 <!-- 1. Cards de Resumo -->
@@ -128,6 +51,9 @@ if (!empty($produtos)) {
         <strong class="card-resumo__valor"><?= (int) ($totalProdutosEstoque ?? 0) ?></strong>
         <span class="card-resumo__auxiliar">Unidades totais disponíveis</span>
     </article>
+    <article class="card-resumo"><div class="card-resumo__topo"><span class="card-resumo__titulo">Produtos ativos</span></div><strong class="card-resumo__valor"><?= $totalProdutosAtivos ?></strong><span class="card-resumo__auxiliar">Cadastro disponível na loja</span></article>
+    <article class="card-resumo"><div class="card-resumo__topo"><span class="card-resumo__titulo">Estoque baixo</span></div><strong class="card-resumo__valor"><?= $totalEstoqueBaixo ?></strong><span class="card-resumo__auxiliar">Até 5 unidades</span></article>
+    <article class="card-resumo"><div class="card-resumo__topo"><span class="card-resumo__titulo">Pedidos pendentes</span></div><strong class="card-resumo__valor"><?= $pedidosPendentes ?></strong><span class="card-resumo__auxiliar">Aguardando processamento</span></article>
 </section>
 
 <section class="grid-dashboard grid-dashboard--duas-colunas">

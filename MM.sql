@@ -3,21 +3,27 @@ SET
     utf8mb4 COLLATE utf8mb4_unicode_ci;
 
 USE magicmerch_db;
+SET default_storage_engine = InnoDB;
 
 CREATE TABLE
     mensagens_suporte (
         id INT AUTO_INCREMENT PRIMARY KEY,
+        usuario_id INT NULL,
         nome VARCHAR(100) NOT NULL,
         email VARCHAR(190) NOT NULL,
+        assunto VARCHAR(120) NOT NULL DEFAULT 'Atendimento',
         mensagem TEXT NOT NULL,
-        data_envio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        status ENUM('aberto','respondido','encerrado') NOT NULL DEFAULT 'aberto',
+        data_envio TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        INDEX idx_suporte_usuario_status (usuario_id, status)
     );
 
 CREATE TABLE
     respostas_suporte (
         chamado_id INT PRIMARY KEY,
         resposta TEXT NOT NULL,
-        data_resposta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+        data_resposta TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+        CONSTRAINT fk_resposta_chamado FOREIGN KEY (chamado_id) REFERENCES mensagens_suporte (id) ON DELETE CASCADE
     );
 
 CREATE TABLE
@@ -148,10 +154,23 @@ CREATE TABLE
         FOREIGN KEY (produto_id) REFERENCES produtos (id)
     );
 
+ALTER TABLE mensagens_suporte ENGINE=InnoDB;
+ALTER TABLE respostas_suporte ENGINE=InnoDB;
+ALTER TABLE usuarios ENGINE=InnoDB;
+ALTER TABLE artistas ENGINE=InnoDB;
+ALTER TABLE produtos ENGINE=InnoDB;
+ALTER TABLE enderecos ENGINE=InnoDB;
+ALTER TABLE favoritos ENGINE=InnoDB;
+ALTER TABLE avaliacoes ENGINE=InnoDB;
+ALTER TABLE carrinho ENGINE=InnoDB;
+ALTER TABLE pedidos ENGINE=InnoDB;
+ALTER TABLE itens_pedido ENGINE=InnoDB;
+
 CREATE INDEX idx_pedidos_usuario_data ON pedidos (usuario_id, data_pedido);
 CREATE INDEX idx_pedidos_status_data ON pedidos (status, data_pedido);
 CREATE INDEX idx_itens_pedido_pedido ON itens_pedido (pedido_id);
 CREATE INDEX idx_enderecos_usuario_principal ON enderecos (usuario_id, principal);
+ALTER TABLE mensagens_suporte ADD CONSTRAINT fk_suporte_usuario FOREIGN KEY (usuario_id) REFERENCES usuarios (id) ON DELETE SET NULL;
 
 INSERT INTO
     usuarios (nome, email, senha, telefone, tipo)
@@ -461,3 +480,36 @@ VALUES
     ('Caneca Stray Kids - Stay', 'Caneca de ceramica para fas do Stray Kids.', 34.90, (SELECT id FROM artistas WHERE nome = 'Stray Kids'), 'caneca', 20, NULL, 'Branca', NULL, 0),
     ('Poster Stray Kids - 5-Star', 'Poster decorativo inspirado no album 5-Star.', 39.90, (SELECT id FROM artistas WHERE nome = 'Stray Kids'), 'poster', 12, NULL, NULL, 'A3', 0),
     ('Ecobag Stray Kids - Stay', 'Ecobag de tecido com estampa inspirada no fandom Stay.', 44.90, (SELECT id FROM artistas WHERE nome = 'Stray Kids'), 'ecobag', 10, NULL, 'Preta', 'Unico', 0);
+
+-- Local demo records for account, orders, reviews and support.
+INSERT INTO enderecos (usuario_id, apelido, cep, logradouro, numero, bairro, cidade, estado, principal)
+SELECT id, 'Casa', '01001-000', 'Rua de Demonstração', '100', 'Centro', 'São Paulo', 'SP', 1
+FROM usuarios WHERE email = 'joao@email.com';
+
+INSERT INTO pedidos (usuario_id, valor_total, status, modalidade_entrega, endereco, frete, desconto, forma_pagamento, pagamento_confirmado)
+SELECT id, 66.90, 'concluido', 'entrega', 'Rua de Demonstração, 100, Centro, São Paulo/SP', 10.00, 3.00, 'pix', 1
+FROM usuarios WHERE email = 'joao@email.com';
+SET @pedido_demo = LAST_INSERT_ID();
+INSERT INTO itens_pedido (pedido_id, produto_id, tamanho, nome_produto, imagem_produto, quantidade, preco_unitario)
+SELECT @pedido_demo, id, 'M', nome, imagem, 1, preco FROM produtos WHERE nome = 'Camiseta The Beatles - Yellow Submarine';
+UPDATE produtos SET estoque = estoque - 1, vendas = vendas + 1 WHERE nome = 'Camiseta The Beatles - Yellow Submarine';
+
+INSERT INTO pedidos (usuario_id, valor_total, status, modalidade_entrega, endereco, frete, desconto, forma_pagamento, pagamento_confirmado)
+SELECT id, 29.90, 'aguardando_pagamento', 'retirada', 'Retirada na loja', 0, 0, 'cartao', 0
+FROM usuarios WHERE email = 'joao@email.com';
+SET @pedido_pendente_demo = LAST_INSERT_ID();
+INSERT INTO itens_pedido (pedido_id, produto_id, tamanho, nome_produto, imagem_produto, quantidade, preco_unitario)
+SELECT @pedido_pendente_demo, id, '', nome, imagem, 1, preco FROM produtos WHERE nome = 'Caneca The Beatles - Logo Preto';
+
+UPDATE produtos SET estoque = 3 WHERE nome = 'Caneca Taylor Swift - Midnights';
+
+INSERT INTO favoritos (usuario_id, produto_id)
+SELECT u.id, p.id FROM usuarios u JOIN produtos p ON p.nome = 'Moletom Taylor Swift - Folklore' WHERE u.email = 'joao@email.com';
+INSERT INTO avaliacoes (usuario_id, produto_id, nota, comentario)
+SELECT u.id, p.id, 5, 'Produto de demonstração: gostei da estampa e do acabamento.'
+FROM usuarios u JOIN produtos p ON p.nome = 'Camiseta The Beatles - Yellow Submarine' WHERE u.email = 'joao@email.com';
+INSERT INTO mensagens_suporte (usuario_id, nome, email, assunto, mensagem, status)
+SELECT id, nome, email, 'Dúvida sobre meu pedido', 'Chamado fictício para demonstrar o acompanhamento do atendimento.', 'respondido'
+FROM usuarios WHERE email = 'joao@email.com';
+INSERT INTO respostas_suporte (chamado_id, resposta)
+SELECT id, 'Resposta de demonstração: sua solicitação foi recebida pela equipe.' FROM mensagens_suporte WHERE assunto = 'Dúvida sobre meu pedido' ORDER BY id DESC LIMIT 1;

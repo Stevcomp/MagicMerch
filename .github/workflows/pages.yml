@@ -24,6 +24,7 @@ jobs:
         run: |
           mkdir -p _site
           cp docs/*.html _site/
+          cp docs/demo.js _site/demo.js
           cp -R assets _site/assets
       - uses: actions/upload-pages-artifact@v3
         with:

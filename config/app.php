@@ -4,6 +4,9 @@ declare(strict_types=1);
 require_once __DIR__ . '/database.php';
 require_once __DIR__ . '/crud.php';
 
+ini_set('display_errors', '0');
+ini_set('log_errors', '1');
+
 if (ob_get_level() === 0) {
     ob_start();
 }
@@ -273,7 +276,7 @@ function contarProdutosPorArtista(array $produtos): array
 // Categorias distintas derivadas dos produtos (não há tabela própria).
 function buscarCategorias(PDO $pdo): array
 {
-    $categorias = array_values(array_unique(array_column(readAll($pdo, 'produtos'), 'categoria')));
+    $categorias = array_column(query($pdo, 'SELECT DISTINCT categoria FROM produtos WHERE ativo = 1 ORDER BY categoria')->fetchAll(), 'categoria');
     sort($categorias);
     return $categorias;
 }
@@ -289,7 +292,7 @@ function buscarProdutoPorId(PDO $pdo, int $id): ?array
     return $produto;
 }
 
-function buscarProdutos(PDO $pdo, array $filtros): array
+function buscarProdutos(PDO $pdo, array $filtros, ?int $limite = null, int $deslocamento = 0, ?int &$total = null): array
 {
     $condicoes = ['ativo = 1'];
     $parametros = [];
@@ -328,14 +331,30 @@ function buscarProdutos(PDO $pdo, array $filtros): array
     ];
     $ordenacao = $ordenacoes[$filtros['ordenacao']] ?? 'destaque DESC, vendas DESC';
 
-    $where = ($condicoes ? implode(' AND ', $condicoes) : '1') . ' ORDER BY ' . $ordenacao;
-    $produtos = readAll($pdo, 'produtos', $where, $parametros);
+    $condicao = implode(' AND ', $condicoes);
+    if ($limite !== null) {
+        $total = (int) query($pdo, 'SELECT COUNT(*) FROM produtos WHERE ' . $condicao, $parametros)->fetchColumn();
+        $limite = max(1, min(48, $limite));
+        $deslocamento = max(0, $deslocamento);
+        $produtos = query($pdo, 'SELECT * FROM produtos WHERE ' . $condicao . ' ORDER BY ' . $ordenacao . ' LIMIT ' . $limite . ' OFFSET ' . $deslocamento, $parametros)->fetchAll();
+    } else {
+        $produtos = readAll($pdo, 'produtos', $condicao . ' ORDER BY ' . $ordenacao, $parametros);
+    }
 
     $artistas = indexarPorId(readAll($pdo, 'artistas'));
     foreach ($produtos as &$produto) {
         $produto['nome_artista'] = $artistas[$produto['artista_id']]['nome'] ?? '';
     }
     return $produtos;
+}
+
+function buscarProdutosPaginados(PDO $pdo, array $filtros, int $pagina, int $porPagina = 12): array
+{
+    $pagina = max(1, $pagina);
+    $porPagina = max(1, min(48, $porPagina));
+    $total = 0;
+    $itens = buscarProdutos($pdo, $filtros, $porPagina, ($pagina - 1) * $porPagina, $total);
+    return ['itens' => $itens, 'total' => $total, 'pagina' => $pagina, 'por_pagina' => $porPagina];
 }
 
 // ----------------------------------------------------------------------------
@@ -363,6 +382,11 @@ function statusPedido(): array
         'concluido' => 'Concluído',
         'cancelado' => 'Cancelado',
     ];
+}
+
+function urlComFiltros(array $alteracoes = []): string
+{
+    return http_build_query(array_merge($_GET, $alteracoes));
 }
 
 function cancelarPedido(PDO $pdo, int $pedidoId, ?int $usuarioId = null): void

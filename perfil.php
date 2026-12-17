@@ -21,25 +21,69 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         redirecionar('perfil.php?pedido=' . (int) ($_POST['pedido_id'] ?? 0));
     }
     if ($_POST['acao'] === 'dados') {
-        update($pdo, 'usuarios', ['nome' => trim($_POST['nome']), 'telefone' => trim($_POST['telefone'])], 'id = ?', [$uid]);
+        $nome = trim((string) ($_POST['nome'] ?? ''));
+        $telefone = trim((string) ($_POST['telefone'] ?? ''));
+        if ($nome === '' || mb_strlen($nome) > 100 || mb_strlen($telefone) > 20) {
+            mensagemFlash('erro', 'Confira o nome e o telefone informados.');
+            redirecionar('perfil.php#dados');
+        }
+        update($pdo, 'usuarios', ['nome' => $nome, 'telefone' => $telefone], 'id = ?', [$uid]);
         $_SESSION['usuario']['nome'] = trim($_POST['nome']);
     } elseif ($_POST['acao'] === 'endereco') {
+        $cep = trim((string) ($_POST['cep'] ?? ''));
+        $estado = strtoupper(trim((string) ($_POST['estado'] ?? '')));
+        $obrigatorios = ['apelido', 'logradouro', 'numero', 'bairro', 'cidade'];
+        $valido = preg_match('/^\d{5}-?\d{3}$/', $cep) && preg_match('/^[A-Z]{2}$/', $estado);
+        foreach ($obrigatorios as $campo) $valido = $valido && trim((string) ($_POST[$campo] ?? '')) !== '';
+        if (!$valido) {
+            mensagemFlash('erro', 'Confira os campos obrigatórios, CEP e UF.');
+            redirecionar('perfil.php#enderecos');
+        }
+        $principalInicial = !(bool) read($pdo, 'enderecos', 'usuario_id = ?', [$uid]);
         create($pdo, 'enderecos', [
             'usuario_id' => $uid,
             'apelido' => trim($_POST['apelido']),
-            'cep' => trim($_POST['cep']),
+            'cep' => $cep,
             'logradouro' => trim($_POST['logradouro']),
             'numero' => trim($_POST['numero']),
             'complemento' => trim($_POST['complemento']),
             'bairro' => trim($_POST['bairro']),
             'cidade' => trim($_POST['cidade']),
-            'estado' => strtoupper(trim($_POST['estado'])),
-            'principal' => 0,
+            'estado' => $estado,
+            'principal' => (int) $principalInicial,
         ]);
-    } elseif ($_POST['acao'] === 'excluir') {
+    } elseif ($_POST['acao'] === 'editar_endereco') {
+        $endId = (int) ($_POST['id'] ?? 0);
+        $enderecoExistente = read($pdo, 'enderecos', 'id = ? AND usuario_id = ?', [$endId, $uid]);
+        $cep = trim((string) ($_POST['cep'] ?? ''));
+        $estado = strtoupper(trim((string) ($_POST['estado'] ?? '')));
+        $dadosEndereco = [];
+        foreach (['apelido','logradouro','numero','bairro','cidade'] as $campoObrigatorio) $dadosEndereco[$campoObrigatorio] = trim((string) ($_POST[$campoObrigatorio] ?? ''));
+        $camposOk = !in_array('', $dadosEndereco, true);
+        if (!$enderecoExistente || !$camposOk || !preg_match('/^\d{5}-?\d{3}$/', $cep) || !preg_match('/^[A-Z]{2}$/', $estado)) {
+            mensagemFlash('erro', 'Endereço inválido. Confira o CEP e a UF.');
+        } else {
+            update($pdo, 'enderecos', ['apelido' => trim($_POST['apelido']), 'cep' => $cep, 'logradouro' => trim($_POST['logradouro']), 'numero' => trim($_POST['numero']), 'complemento' => trim($_POST['complemento'] ?? ''), 'bairro' => trim($_POST['bairro']), 'cidade' => trim($_POST['cidade']), 'estado' => $estado], 'id = ? AND usuario_id = ?', [$endId, $uid]);
+            mensagemFlash('sucesso', 'Endereço atualizado.');
+        }
+    } elseif ($_POST['acao'] === 'principal') {
+        $endId = (int) ($_POST['id'] ?? 0);
+        if (read($pdo, 'enderecos', 'id = ? AND usuario_id = ?', [$endId, $uid])) {
+            withTransaction($pdo, function (PDO $pdo) use ($uid, $endId): void {
+                update($pdo, 'enderecos', ['principal' => 0], 'usuario_id = ?', [$uid]);
+                update($pdo, 'enderecos', ['principal' => 1], 'id = ? AND usuario_id = ?', [$endId, $uid]);
+            });
+            mensagemFlash('sucesso', 'Endereço principal atualizado.');
+        }
+    } elseif (($_POST['acao'] ?? '') === 'excluir') {
+        $removido = read($pdo, 'enderecos', 'id = ? AND usuario_id = ?', [(int) $_POST['id'], $uid]);
         delete($pdo, 'enderecos', 'id = ? AND usuario_id = ?', [(int) $_POST['id'], $uid]);
+        if ($removido && (int) $removido['principal'] === 1) {
+            $proximoPrincipal = read($pdo, 'enderecos', 'usuario_id = ? ORDER BY id LIMIT 1', [$uid]);
+            if ($proximoPrincipal) update($pdo, 'enderecos', ['principal' => 1], 'id = ? AND usuario_id = ?', [(int) $proximoPrincipal['id'], $uid]);
+        }
     }
-    mensagemFlash('sucesso', 'Dados atualizados.');
+    if (!isset($_SESSION['flash'])) mensagemFlash('sucesso', 'Dados atualizados.');
     redirecionar('perfil.php');
 }
 $u = read($pdo, 'usuarios', 'id = ?', [$uid]);
@@ -55,10 +99,14 @@ $progresso = $comprados === 0 ? 0 : ($comprados % 10 ?: 10) * 10;
 $classeStatus = fn($s) => $s === 'concluido' ? 'tag--ok' : ($s === 'aguardando_pagamento' ? 'tag--pend' : 'tag');
 require 'includes/header.php'; ?>
 <main class="container pagina">
+    <nav class="conta-navegacao" aria-label="Seções da conta">
+        <a href="#dados">Meus dados</a><a href="#enderecos">Endereços</a><a href="#pedidos">Pedidos</a><a href="favoritos.php">Favoritos</a><a href="#fidelidade">Fidelidade</a><a href="editar-senha.php">Segurança</a><a href="suporte.php">Meus chamados</a>
+    </nav>
     <header class="conta__cabecalho">
         <?php if ($pedidoRecemConfirmado): ?><p class="msg msg--sucesso" role="status">Pedido #<?= $pedidoRecemConfirmado ?> confirmado com sucesso.</p><?php endif; ?>
         <h1>Olá, <?= escapar($u['nome']) ?></h1>
-        <p><?= escapar($u['email']) ?> · <a class="btn--texto" href="login.php?sair=1">Sair da conta</a></p>
+        <p><?= escapar($u['email']) ?> · <a class="btn--texto" href="editar-senha.php">Segurança da conta</a></p>
+        <form method="post" action="login.php?sair=1"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><button class="btn--texto">Sair da conta</button></form>
         <?php if (eAdministrador()): ?>
             <div style="margin-top: 1rem; padding: 0.85rem 1.25rem; background: #fff1f6; border: 1px solid var(--pastel-petal); border-radius: 8px; display: inline-flex; align-items: center; justify-content: space-between; gap: 1.5rem; flex-wrap: wrap;">
                 <div>
@@ -70,7 +118,7 @@ require 'includes/header.php'; ?>
         <?php endif; ?>
     </header>
 
-    <section class="conta__secao">
+    <section class="conta__secao" id="fidelidade">
         <div class="fidelidade">
             <p class="fidelidade__num"><?= $comprados ?> <small>itens comprados</small></p>
             <p><?= $faltam === 0 ? 'Você tem um brinde disponível na próxima compra!' : "Faltam $faltam item(ns) para o próximo brinde." ?></p>
@@ -78,7 +126,7 @@ require 'includes/header.php'; ?>
         </div>
     </section>
 
-    <section class="conta__secao">
+    <section class="conta__secao" id="pedidos">
         <h2>Pedidos</h2>
         <?php if (!$pedidos): ?>
             <div class="vazio">
@@ -103,9 +151,10 @@ require 'includes/header.php'; ?>
         <section class="conta__secao" aria-labelledby="pedido-detalhes">
             <h2 id="pedido-detalhes">Detalhes do pedido #<?= (int) $pedidoDetalhado['id'] ?></h2>
             <p><?= escapar(date('d/m/Y H:i', strtotime($pedidoDetalhado['data_pedido']))) ?> · <?= escapar($pedidoDetalhado['modalidade_entrega']) ?> · <?= escapar($pedidoDetalhado['forma_pagamento']) ?> (simulado)</p>
-            <ol class="pedido-etapas"><?php foreach (statusPedido() as $chave => $rotulo): ?><li class="<?= $chave === $pedidoDetalhado['status'] ? 'is-ativo' : '' ?>"><?= escapar($rotulo) ?></li><?php endforeach; ?></ol>
-            <?php foreach ($itensPedidoDetalhado as $item): ?>
-                <div class="pedido"><span><?= escapar($item['nome_produto'] ?: ('Produto #' . $item['produto_id'])) ?><?= $item['tamanho'] !== '' ? ' · ' . escapar($item['tamanho']) : '' ?> × <?= (int) $item['quantidade'] ?></span><span><?= valorMoeda((float) $item['preco_unitario'] * (int) $item['quantidade']) ?></span></div>
+            <?php $etapasPedido = $pedidoDetalhado['modalidade_entrega'] === 'retirada' ? ['pagamento_confirmado','em_producao_separacao','disponivel_retirada','concluido'] : ['pagamento_confirmado','em_producao_separacao','enviado','concluido']; ?>
+            <ol class="pedido-etapas"><?php if ($pedidoDetalhado['status'] === 'cancelado'): ?><li class="is-ativo">Cancelado</li><?php else: foreach ($etapasPedido as $chave): ?><li class="<?= $chave === $pedidoDetalhado['status'] ? 'is-ativo' : '' ?>"><?= escapar(statusPedido()[$chave]) ?></li><?php endforeach; endif; ?></ol>
+            <?php foreach ($itensPedidoDetalhado as $item): $imagemHistorica = obterCaminhoImagem($item['imagem_produto'] ?: null, 'produtos', $item['produto_id']); ?>
+                <div class="pedido"><?php if ($imagemHistorica): ?><img width="56" src="<?= escapar($imagemHistorica) ?>" alt=""><?php endif; ?><span><?= escapar($item['nome_produto'] ?: ('Produto #' . $item['produto_id'])) ?><?= $item['tamanho'] !== '' ? ' · ' . escapar($item['tamanho']) : '' ?> × <?= (int) $item['quantidade'] ?></span><span><?= valorMoeda((float) $item['preco_unitario']) ?> un. · <?= valorMoeda((float) $item['preco_unitario'] * (int) $item['quantidade']) ?></span></div>
             <?php endforeach; ?>
             <p>Frete: <?= valorMoeda((float) $pedidoDetalhado['frete']) ?> · Desconto: <?= valorMoeda((float) ($pedidoDetalhado['desconto'] ?? 0)) ?> · Total: <strong><?= valorMoeda((float) $pedidoDetalhado['valor_total']) ?></strong></p>
             <p><?= escapar($pedidoDetalhado['endereco'] ?? 'Retirada na loja') ?></p>
@@ -115,7 +164,7 @@ require 'includes/header.php'; ?>
         </section>
     <?php endif; ?>
 
-    <section class="conta__secao">
+    <section class="conta__secao" id="enderecos">
         <h2>Endereços</h2>
         <?php if ($ends): ?>
             <div class="enderecos-grid">
@@ -129,6 +178,8 @@ require 'includes/header.php'; ?>
                             <input type="hidden" name="id" value="<?= $e['id'] ?>">
                             <button class="btn--texto btn--texto--perigo">Excluir</button>
                         </form>
+                        <?php if (empty($e['principal'])): ?><form method="post"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><input type="hidden" name="acao" value="principal"><input type="hidden" name="id" value="<?= (int) $e['id'] ?>"><button class="btn--texto">Definir como principal</button></form><?php endif; ?>
+                        <details><summary>Editar endereço</summary><form method="post" class="stack"><input type="hidden" name="csrf_token" value="<?= escapar(tokenCsrf()) ?>"><input type="hidden" name="acao" value="editar_endereco"><input type="hidden" name="id" value="<?= (int) $e['id'] ?>"><?php foreach (['apelido','cep','logradouro','numero','complemento','bairro','cidade','estado'] as $campo): ?><label><?= escapar(ucfirst($campo)) ?><input name="<?= escapar($campo) ?>" value="<?= escapar((string) $e[$campo]) ?>" <?= in_array($campo, ['apelido','cep','logradouro','numero','bairro','cidade','estado'], true) ? 'required' : '' ?>></label><?php endforeach; ?><button class="btn btn--linha">Salvar endereço</button></form></details>
                     </div>
                 <?php endforeach; ?>
             </div>
@@ -154,7 +205,7 @@ require 'includes/header.php'; ?>
         </details>
     </section>
 
-    <section class="conta__secao">
+    <section class="conta__secao" id="dados">
         <h2>Dados pessoais</h2>
         <details class="acordeao">
             <summary>Editar nome e telefone</summary>

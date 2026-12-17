@@ -17,7 +17,12 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
         if ($q === false || $q > (int) $produto['estoque']) {
             mensagemFlash('erro', 'Quantidade inválida ou maior que o estoque.');
         } else {
-            update($pdo, 'carrinho', ['quantidade' => $q], 'usuario_id = ? AND produto_id = ? AND tamanho_selecionado = ?', [$uid, $pid, $tamanho]);
+            $outrasQuantidades = (int) query($pdo, 'SELECT COALESCE(SUM(quantidade),0) FROM carrinho WHERE usuario_id=? AND produto_id=? AND tamanho_selecionado<>?', [$uid, $pid, $tamanho])->fetchColumn();
+            if ($q + $outrasQuantidades > (int) $produto['estoque']) {
+                mensagemFlash('erro', 'A quantidade total deste produto ultrapassa o estoque disponível.');
+            } else {
+                update($pdo, 'carrinho', ['quantidade' => $q], 'usuario_id = ? AND produto_id = ? AND tamanho_selecionado = ?', [$uid, $pid, $tamanho]);
+            }
         }
     }
     redirecionar('carrinho.php');

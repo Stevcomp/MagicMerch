@@ -12,6 +12,13 @@ $filtros = [
     'disponibilidade' => is_string($_GET['disponibilidade'] ?? null) ? trim($_GET['disponibilidade']) : '',
     'ordenacao' => is_string($_GET['ordenacao'] ?? null) ? trim($_GET['ordenacao']) : 'destaque',
 ];
+$filtros['busca'] = mb_substr($filtros['busca'], 0, 100);
+foreach (['preco_minimo','preco_maximo'] as $campoPreco) {
+    if ($filtros[$campoPreco] !== '' && (!is_numeric($filtros[$campoPreco]) || !is_finite((float) $filtros[$campoPreco]) || (float) $filtros[$campoPreco] < 0)) $filtros[$campoPreco] = '';
+}
+if (!preg_match('/^\d+$/', $filtros['artista'])) $filtros['artista'] = '';
+$filtros['disponibilidade'] = in_array($filtros['disponibilidade'], ['', 'em_estoque', 'esgotados'], true) ? $filtros['disponibilidade'] : '';
+$filtros['ordenacao'] = in_array($filtros['ordenacao'], ['destaque','menor_preco','maior_preco','alfabetica'], true) ? $filtros['ordenacao'] : 'destaque';
 $produtos = [];
 $artistas = [];
 $categorias = [];
@@ -20,7 +27,9 @@ $mensagemBancoDados = '';
 if ($pdo === null) {
     $mensagemBancoDados = 'O catálogo ficará disponível depois da importação do banco de dados indicado no README.';
 } else {
-    $produtos = buscarProdutos($pdo, $filtros);
+    $paginaAtual = max(1, (int) ($_GET['pagina'] ?? 1));
+    $resultadoProdutos = buscarProdutosPaginados($pdo, $filtros, $paginaAtual);
+    $produtos = $resultadoProdutos['itens'];
     $artistas = buscarArtistas($pdo);
     $categorias = buscarCategorias($pdo);
 }
@@ -117,6 +126,13 @@ if ($pdo === null) {
                 </a>
             <?php endforeach; ?>
         </div>
+        <?php $totalPaginas = (int) ceil($resultadoProdutos['total'] / $resultadoProdutos['por_pagina']); if ($totalPaginas > 1): ?>
+            <nav class="paginacao" aria-label="Paginação do catálogo">
+                <?php if ($paginaAtual > 1): ?><a class="btn btn--linha" href="?<?= escapar(urlComFiltros(['pagina' => $paginaAtual - 1])) ?>">Anterior</a><?php endif; ?>
+                <span>Página <?= $paginaAtual ?> de <?= $totalPaginas ?></span>
+                <?php if ($paginaAtual < $totalPaginas): ?><a class="btn btn--linha" href="?<?= escapar(urlComFiltros(['pagina' => $paginaAtual + 1])) ?>">Próxima</a><?php endif; ?>
+            </nav>
+        <?php endif; ?>
     <?php endif; ?>
 </main>
 <?php require 'includes/footer.php'; ?>
